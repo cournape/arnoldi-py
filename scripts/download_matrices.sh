@@ -30,13 +30,8 @@ for entry in "${MATRICES[@]}"; do
     url="${BASE_URL}/${group}/${name}.mat"
     dest="${DEST_DIR}/${name}.mat"
 
-    if [[ -f "$dest" ]]; then
-        echo "Already exists, skipping: ${name}.mat"
-        continue
-    fi
-
     echo "Downloading ${group}/${name} ..."
-    wget --no-verbose --show-progress -O "$dest" "$url"
+    wget -c --no-verbose --show-progress -O "$dest" "$url"
 done
 
 echo "Done."
