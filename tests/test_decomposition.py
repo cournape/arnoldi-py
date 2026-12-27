@@ -179,7 +179,7 @@ class TestRitzDecomposition:
 
         V[:, 0] = rand_normalized_vector(n, dtype)
 
-        V, H, n_iter = arnoldi_decompose(A, V, H)
+        V, H, _ = arnoldi_decompose(A, V, H)
         return RitzDecomposition.from_v_and_h(V, H, k, sort_function=sort_function)
 
     @pytest.mark.parametrize(
@@ -240,7 +240,7 @@ class TestRitzDecomposition:
         H = np.zeros((m+1, m), dtype=dtype)
 
         V[:, 0] = rand_normalized_vector(n, dtype)
-        V, H, n_iter = arnoldi_decompose(A, V, H)
+        V, H, _ = arnoldi_decompose(A, V, H)
 
         inject_noise(V[:, max_dim:])
         inject_noise(H[max_dim+1:,max_dim:])
