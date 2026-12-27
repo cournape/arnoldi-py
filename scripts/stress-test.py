@@ -8,7 +8,6 @@ import argparse
 import ast
 import csv
 import sys
-
 from pathlib import Path
 
 import numpy as np
@@ -17,11 +16,16 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 
 from utils import (
-    WHICH_TO_SORT, ConvergenceTracker, EigensolverParameters,
-    arnoldi_py_eig, arpack_eig, assert_allclose_conjugate, slepc_eig,
-    find_best_matching, load_suitesparse_mat, print_residuals
+    ConvergenceTracker,
+    EigensolverParameters,
+    arnoldi_py_eig,
+    arpack_eig,
+    assert_allclose_conjugate,
+    find_best_matching,
+    load_suitesparse_mat,
+    print_residuals,
+    slepc_eig,
 )
-
 
 TOL = 1e-8
 MAX_RESTARTS = 100_000

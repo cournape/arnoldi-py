@@ -1,10 +1,8 @@
-import argparse
 import os.path
 import sys
 import time
 
 import numpy as np
-
 from scipy.sparse.linalg import eigs
 
 from arnoldi import partial_schur
@@ -12,10 +10,7 @@ from arnoldi import partial_schur
 HERE = os.path.dirname(__file__)
 sys.path.insert(0, HERE)
 
-from utils import (
-    WHICH_TO_SORT, MatvecCounter, find_best_matching, load_suitesparse_mat
-)
-
+from utils import WHICH_TO_SORT, MatvecCounter, find_best_matching, load_suitesparse_mat
 
 NEV = 6
 NVC = 20

@@ -3,12 +3,10 @@ import pytest
 import scipy.sparse as sp
 
 from arnoldi.decomposition import RitzDecomposition, arnoldi_decompose
-from arnoldi.matrices import mark, laplace
+from arnoldi.matrices import laplace, mark
 from arnoldi.utils import rand_normalized_vector
 
 from .common import MAX_RETRIES_SHORT
-
-
 
 ATOL = 1e-8
 RTOL = 1e-4
@@ -181,7 +179,7 @@ class TestRitzDecomposition:
 
         V[:, 0] = rand_normalized_vector(n, dtype)
 
-        V, H, n_iter = arnoldi_decompose(A, V, H)
+        V, H, _ = arnoldi_decompose(A, V, H)
         return RitzDecomposition.from_v_and_h(V, H, k, sort_function=sort_function)
 
     @pytest.mark.parametrize(
@@ -242,7 +240,7 @@ class TestRitzDecomposition:
         H = np.zeros((m+1, m), dtype=dtype)
 
         V[:, 0] = rand_normalized_vector(n, dtype)
-        V, H, n_iter = arnoldi_decompose(A, V, H)
+        V, H, _ = arnoldi_decompose(A, V, H)
 
         inject_noise(V[:, max_dim:])
         inject_noise(H[max_dim+1:,max_dim:])

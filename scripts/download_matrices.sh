@@ -22,6 +22,14 @@ MATRICES=(
 # part
     "Bai/af23560"
     "Bai/olm5000"
+# Large ones: test matrices from de Damas & Grigori, "Randomized Krylov-Schur
+# eigensolver with deflation", arXiv:2508.05400 (2025), Table 2
+    "PARSEC/Ga41As41H72"
+    "Bourchtein/atmosmodl"
+    "Janna/ML_Geer"
+    "VLSI/ss"
+    "VLSI/vas_stokes_4M"
+    "VLSI/stokes"
 )
 
 for entry in "${MATRICES[@]}"; do
@@ -30,13 +38,8 @@ for entry in "${MATRICES[@]}"; do
     url="${BASE_URL}/${group}/${name}.mat"
     dest="${DEST_DIR}/${name}.mat"
 
-    if [[ -f "$dest" ]]; then
-        echo "Already exists, skipping: ${name}.mat"
-        continue
-    fi
-
     echo "Downloading ${group}/${name} ..."
-    wget --no-verbose --show-progress -O "$dest" "$url"
+    wget -c --no-verbose --show-progress -O "$dest" "$url"
 done
 
 echo "Done."

@@ -6,7 +6,6 @@ import numpy.linalg as nlin
 from .ortho import DEFAULT_ORTHONORMALIZER
 from .utils import arg_largest_magnitude
 
-
 norm = nlin.norm
 
 

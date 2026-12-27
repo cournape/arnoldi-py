@@ -4,21 +4,22 @@ import os.path
 import sys
 
 import numpy as np
-
 import scipy.io
 import scipy.sparse as sp
-
 from scipy.linalg import toeplitz
-
 
 HERE = os.path.dirname(__file__)
 sys.path.insert(0, HERE)
 
-# ruff: noqa: E402
 from utils import (
-    WHICH_TO_SORT, EigensolverParameters, arnoldi_py_eig, arpack_eig,
-    assert_allclose_conjugate, find_best_matching, load_suitesparse_mat,
-    print_residuals
+    WHICH_TO_SORT,
+    EigensolverParameters,
+    arnoldi_py_eig,
+    arpack_eig,
+    assert_allclose_conjugate,
+    find_best_matching,
+    load_suitesparse_mat,
+    print_residuals,
 )
 
 
@@ -114,7 +115,7 @@ def main():
     # ------------------------------------------------------------------
     # ARPACK
     # ------------------------------------------------------------------
-    print(f"\n--- Running ARPACK ---")
+    print("\n--- Running ARPACK ---")
     arpack_vals, arpack_vecs, arpack_stats = arpack_eig(A, parameters)
     print(f"  matvecs={arpack_stats.matvecs}, elapsed={arpack_stats.elapsed:.2f}s for {arpack_stats.restarts} iterations")
 
@@ -139,7 +140,7 @@ def main():
     pct = (ps_matvecs - arpack_matvecs) / arpack_matvecs * 100
     direction = "more" if pct >= 0 else "fewer"
 
-    print(f"\n--- Perf comparison ---")
+    print("\n--- Perf comparison ---")
     print(f"  ARPACK:        {arpack_matvecs} matvecs in {arpack_stats.restarts} iterations  ({arpack_stats.elapsed:.2f}s)")
     print(f"  partial_schur: {ps_matvecs} matvecs in {ps_stats.restarts} iterations  ({ps_stats.elapsed:.2f}s)")
     print(f"  partial_schur uses {abs(pct):.1f}% {direction} matvecs than ARPACK")
