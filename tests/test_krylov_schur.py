@@ -4,7 +4,6 @@ from arnoldi.krylov_schur import partial_schur
 from arnoldi.matrices import mark
 from arnoldi.utils import arg_largest_real
 
-
 norm = np.linalg.norm
 
 

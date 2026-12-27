@@ -3,12 +3,10 @@ import pytest
 import scipy.sparse as sp
 
 from arnoldi.decomposition import RitzDecomposition, arnoldi_decompose
-from arnoldi.matrices import mark, laplace
+from arnoldi.matrices import laplace, mark
 from arnoldi.utils import rand_normalized_vector
 
 from .common import MAX_RETRIES_SHORT
-
-
 
 ATOL = 1e-8
 RTOL = 1e-4

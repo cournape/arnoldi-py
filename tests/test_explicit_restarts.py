@@ -1,19 +1,16 @@
-import pytest
-
 import numpy as np
-
+import pytest
 from scipy.optimize import linear_sum_assignment
 from scipy.sparse.linalg import eigs
 
 from arnoldi.explicit_restarts import (
-    naive_explicit_restarts,
     explicit_restarts_with_deflation,
+    naive_explicit_restarts,
 )
 from arnoldi.matrices import mark
 from arnoldi.utils import arg_largest_real
 
 from .common import MAX_RETRIES_SHORT
-
 
 norm = np.linalg.norm
 

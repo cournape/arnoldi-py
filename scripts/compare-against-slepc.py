@@ -25,14 +25,19 @@ import sys
 
 import numpy as np
 
-# ruff: noqa: E402
 HERE = os.path.dirname(__file__)
 sys.path.insert(0, HERE)
 
 from utils import (
-    WHICH_TO_SORT_SLEPC, ConvergenceTracker, EigensolverParameters,
-    assert_allclose_conjugate, find_best_matching, load_suitesparse_mat,
-    slepc_eig, print_residuals, arnoldi_py_eig,
+    WHICH_TO_SORT_SLEPC,
+    ConvergenceTracker,
+    EigensolverParameters,
+    arnoldi_py_eig,
+    assert_allclose_conjugate,
+    find_best_matching,
+    load_suitesparse_mat,
+    print_residuals,
+    slepc_eig,
 )
 
 
@@ -101,7 +106,7 @@ def main():
     print(f"  matvecs={ps_stats.matvecs}, elapsed={ps_stats.elapsed:.2f}s for {ps_stats.restarts} iterations")
     print_residuals("Krylov-Schur", A, ps_vals, ps_vecs)
 
-    print(f"\n--- Perf comparison ---")
+    print("\n--- Perf comparison ---")
     print(f"  SLEPC:        {stats.matvecs} matvecs in {stats.restarts} iterations  ({stats.elapsed:.2f}s)")
     print(f"  partial_schur: {ps_stats.matvecs} matvecs in {ps_stats.restarts} iterations  ({ps_stats.elapsed:.2f}s)")
 

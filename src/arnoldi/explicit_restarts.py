@@ -2,10 +2,8 @@ import dataclasses
 
 import numpy as np
 
-
 from .decomposition import RitzDecomposition, arnoldi_decompose
 from .utils import arg_largest_magnitude, rand_normalized_vector
-
 
 norm = np.linalg.norm
 

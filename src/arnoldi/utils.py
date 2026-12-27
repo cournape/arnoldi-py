@@ -1,5 +1,4 @@
 import numpy as np
-
 from scipy.linalg import schur
 from scipy.linalg.lapack import ctrexc, dtrexc, strexc, ztrexc
 

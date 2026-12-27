@@ -4,15 +4,13 @@ import time
 import numpy as np
 import scipy.io
 import scipy.sparse as sp
-
+from petsc4py import PETSc
 from scipy.optimize import linear_sum_assignment
 from scipy.sparse.linalg import LinearOperator, eigs
-
-from petsc4py import PETSc
 from slepc4py import SLEPc
 
 from arnoldi.krylov_schur import partial_schur
-from arnoldi.utils import arg_largest_real, arg_largest_magnitude, arg_largest_imag
+from arnoldi.utils import arg_largest_imag, arg_largest_magnitude, arg_largest_real
 
 PETSc.Log.begin()
 
