@@ -48,7 +48,6 @@ class TestOrderedSchur:
         np.testing.assert_allclose(Q @ T @ Q.T.conj(), A, rtol=rtol, atol=atol)
         np.testing.assert_allclose(np.diag(T), [1, 2, 3, 4, 5], rtol=rtol, atol=atol)
 
-    @pytest.mark.xfail(reason="real mode not implemented yet")
     @pytest.mark.parametrize("dtype", ["f", "d"])
     def test_simple_real(self, dtype):
         ## Given

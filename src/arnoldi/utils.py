@@ -32,40 +32,54 @@ _TREXC_FUNCTION = {
     np.dtype("complex128"): ztrexc,
 }
 
+def _schur_eigvals(T):
+    """Eigenvalues of the Schur form T, in diagonal order.
+
+    T must be in the format returned by LAPACK (e.g. scipy.linalg.schur, or
+    after reordering with trexc). In the real case, T is quasi upper triangular:
+    real eigenvalues are 1x1 blocks (zero subdiagonal entry), and each complex
+    conjugate pair is a 2x2 block in standard form [[a, b], [c, a]] with
+    b * c < 0, whose eigenvalues are a +/- i * sqrt(|b|) * sqrt(|c|). The
+    eigenvalue with positive imaginary part comes first, as in LAPACK.
+
+    Not meant for arbitrary quasi triangular matrices: a 2x2 block with unequal
+    diagonal entries gives wrong eigenvalues.
+    """
+    w = np.diag(T).astype(np.result_type(T.dtype, 1j))
+    if np.iscomplexobj(T):
+        return w
+
+    # Only 2x2 blocks have a nonzero subdiagonal entry: 1x1 blocks keep a
+    # zero imaginary part.
+    starts = np.flatnonzero(np.diag(T, -1))
+    b = T[starts, starts + 1]
+    c = T[starts + 1, starts]
+    imag = np.sqrt(np.abs(b)) * np.sqrt(np.abs(c))
+    w[starts] += 1j * imag
+    w[starts + 1] -= 1j * imag
+    return w
+
 
 def ordered_schur(a, output="real", *, sort_function=None):
     """Schur decomposition with eigenvalues sorted by the given sorting
-    function.
+    function. In the real case, conjugate pairs stay together as 2x2 blocks.
     """
-    if output == "complex":
-        complex_dtype = np.result_type(a.dtype, 1j)
-        trexc_function = _TREXC_FUNCTION[complex_dtype]
-    else:
-        trexc_function = _TREXC_FUNCTION[a.dtype]
-
     if sort_function is None:
         sort_function = arg_largest_magnitude
 
     T, Z = schur(a, output=output)
+    trexc_function = _TREXC_FUNCTION[T.dtype]
     n = T.shape[0]
 
-    if output == "complex":
-        eigenvalues = np.diag(T)
-        ordered_indices = sort_function(eigenvalues)
-
-        current_pos = list(range(n))
-
-        for target, source_idx in enumerate(ordered_indices):
-            source = current_pos.index(source_idx)
-
-            if source != target:
-                # + 1 is because Fortran/trexc function are 1-based indexing
-                T, Z, info = trexc_function(T, Z, source + 1, target + 1)
-
-                # Update position tracking
-                moved = current_pos.pop(source)
-                current_pos.insert(target, moved)
-    else:
-        raise ValueError("output!='complex' not implemented yet")
+    target = 0
+    while target < n:
+        source = target + sort_function(_schur_eigvals(T)[target:])[0]
+        if source != target:
+            # + 1 is because Fortran/trexc function are 1-based indexing
+            T, Z, info = trexc_function(T, Z, source + 1, target + 1)
+            if info != 0:
+                raise np.linalg.LinAlgError(f"trexc failed (info={info})")
+        # Advance by the size of the block now at target (1, or 2 for a pair)
+        target += 2 if target + 1 < n and T[target + 1, target] != 0 else 1
 
     return T, Z
