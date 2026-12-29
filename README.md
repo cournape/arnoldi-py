@@ -61,6 +61,20 @@ ARPACK-NG is a fortran library for sparse eigen solvers. It has the following is
   large problems, e.g. A Krylov-Schur Algorithm for Large Eigenproblems, G. W.
   Stewart, SIAM J. Matrix Anal. Appl., Vol. 23, No. 3, pp. 601–614
 
+Additional advantages:
+
+- ARPACK codebase is arcane and difficult to follow, while the core of this
+implementation is ~100 LOC of python code
+- Performance impacts are limited: preliminary benchmarks shows comparable
+performance, and sometimes better performance than ARPACK (thanks to
+Krylov-Schur algorithm)
+- Implementation opens the door to further improvements, including block Schur
+(more efficient and allows to find eigenpairs with multiplicity > 1),
+GPU-optimized implementation through array-api support, etc.
+- Easier to instrument/extend the code thanks to Callback design ala Keras.
+Examples include different orthogonalization scheme, different convergence
+checks, etc.
+
 ## AI policy
 
 This project follows the [SciPy AI
@@ -88,7 +102,7 @@ For a first 1.0 release:
   - [x] implement dynamic p
   - [ ] implement locking
 - [ ] Tracking capabilities
-  - [ ] callback setup to enable 1) tracking key operations and 2) track
+  - [x] callback setup to enable 1) tracking key operations and 2) track
   invariants
   - [ ] implement time spend tracking in our implementation / SLEPCs and
   profiling support for scipy eigs (ARPACK)
