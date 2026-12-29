@@ -29,9 +29,11 @@ def arnoldi_decompose(A, V, H, invariant_tol=None, *, start_dim=0,
     H : ndarray of shape (m+1, m)
         H[:m, :m] is the Hessenberg matrix built by the Arnoldi decomposition
     invariant_tol: float
-        threshold that contols when the decomposition will detect the Arnoldi
-        decomposition detected an invariant, i.e. when a new vector in Arnoldi
-        decomposition has a norm below that threshold.
+        threshold that controls when the decomposition detects an invariant
+        subspace (a breakdown): when the new vector w = A v_j, once
+        orthonormalized against the basis, has a norm <= invariant_tol *
+        ||A v_j||. Being relative, the test does not depend on the scaling of
+        A, as ARPACK's. Defaults to sqrt(eps).
     max_dim : int
         Max dimension of the Krylov space. By default, guessed from V.shape
     restart_on_breakdown : bool

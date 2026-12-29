@@ -37,6 +37,12 @@ def dgks_mgs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8,
         The basis to orthonormalize against
     h: ndarray of shape (j,)
         The array to accumulate the scalar products (modified in place)
+    tol: float
+        Breakdown tolerance, relative to the norm of w before
+        orthonormalization: w is in the span of V if its norm after
+        orthonormalization is <= tol * its norm before. Being relative, the
+        test does not depend on the scaling of w, e.g. on the norm of A for
+        w = A v.
     eta: float
         Double reorthonormalization will be done if norm(w after ortho) /
         norm(w before ortho) < eta
@@ -47,7 +53,7 @@ def dgks_mgs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8,
         the final norm of w after orthonormalization
     breakdown: bool
         True if w could not be orthonormalized against V, i.e. when w is in the
-        span of V
+        span of V. Always True if w is 0
     """
     j = V.shape[1]
 
@@ -68,7 +74,7 @@ def dgks_mgs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8,
             w -= coeff * V[:, i]
 
     beta = np.linalg.norm(w)
-    return beta, beta < tol
+    return beta, beta <= tol * before
 
 
 def dgks_gs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8,
@@ -84,6 +90,12 @@ def dgks_gs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8,
         The basis to orthonormalize against
     h: ndarray of shape (j,)
         The array to accumulate the scalar products (modified in place)
+    tol: float
+        Breakdown tolerance, relative to the norm of w before
+        orthonormalization: w is in the span of V if its norm after
+        orthonormalization is <= tol * its norm before. Being relative, the
+        test does not depend on the scaling of w, e.g. on the norm of A for
+        w = A v.
     eta: float
         Double reorthonormalization will be done if norm(w after ortho) /
         norm(w before ortho) < eta
@@ -94,7 +106,7 @@ def dgks_gs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8,
         the final norm of w after orthonormalization
     breakdown: bool
         True if w could not be orthonormalized against V, i.e. when w is in the
-        span of V
+        span of V. Always True if w is 0
 
     Notes
     -----
@@ -124,7 +136,7 @@ def dgks_gs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8,
         beta = nrm2(w)
 
     beta = real(beta)
-    return beta, beta < tol
+    return beta, beta <= tol * beta_before
 
 
 def double_gs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8):
@@ -138,6 +150,12 @@ def double_gs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8):
         The basis to orthonormalize against
     h: ndarray of shape (j,)
         The array to accumulate the scalar products (modified in place)
+    tol: float
+        Breakdown tolerance, relative to the norm of w before
+        orthonormalization: w is in the span of V if its norm after
+        orthonormalization is <= tol * its norm before. Being relative, the
+        test does not depend on the scaling of w, e.g. on the norm of A for
+        w = A v.
 
     Returns
     -------
@@ -145,11 +163,13 @@ def double_gs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8):
         the final norm of w after orthonormalization
     breakdown: bool
         True if w could not be orthonormalized against V, i.e. when w is in the
-        span of V
+        span of V. Always True if w is 0
 
     """
     j = V.shape[1]
     nrm2, gemv, real = _blas_funcs(w, V)
+
+    beta_before = nrm2(w)
 
     tmp = gemv(1.0, V, w, trans=2)
     h[:j+1] = tmp
@@ -160,7 +180,7 @@ def double_gs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8):
     w -= gemv(1.0, V, tmp)
     beta = real(nrm2(w))
 
-    return beta, beta < tol
+    return beta, beta <= tol * beta_before
 
 
 DEFAULT_ORTHONORMALIZER = dgks_gs

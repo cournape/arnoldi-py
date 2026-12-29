@@ -137,6 +137,43 @@ class TestPartialSchur:
         np.testing.assert_allclose(np.diag(T), [50, 49, 48, 47], atol=tol)
 
 
+class TestRepeatedEigenvalues:
+    # Known limitation of single vector Krylov methods: the Krylov space of a
+    # start vector only holds 1 direction of each eigenspace. Missing copies of
+    # a repeated eigenvalue only enter through rounding errors, and may not
+    # converge before other eigenvalues do, silently replacing the copies in
+    # the result. ARPACK has the same issue: on such matrices, both miss copies
+    # at similar rates. Block Krylov-Schur is the fix.
+    @pytest.mark.xfail(
+        strict=True,
+        reason="single vector Krylov-Schur misses copies of repeated "
+        "eigenvalues: needs block Krylov-Schur",
+    )
+    @pytest.mark.parametrize("multiplicity", [2, 3])
+    def test_finds_all_copies(self, multiplicity):
+        ## Given
+        # Dominant eigenvalue of the given multiplicity, close to the rest of
+        # the spectrum: the seed is one for which copies are missed
+        rng = np.random.default_rng(0)
+        n = 100
+        eigenvalue = 10.0
+        eigenvalues = np.concatenate([
+            np.full(multiplicity, eigenvalue),
+            rng.uniform(0.1, 9.95, n - multiplicity),
+        ])
+        A = random_unitary_matrix(eigenvalues, rng=rng)
+        v0 = rng.standard_normal(n)
+        k = multiplicity + 1
+
+        ## When
+        _, T, _ = partial_schur(A, k, max_dim=10, v0=v0, max_restarts=1000)
+
+        ## Then
+        found = np.diag(T)
+        n_copies = np.sum(np.abs(found - eigenvalue) < 1e-6 * eigenvalue)
+        assert n_copies == multiplicity
+
+
 class TestWhichMode:
     """ Check that each which mode finds the wanted eigenvalues, in order. """
 
