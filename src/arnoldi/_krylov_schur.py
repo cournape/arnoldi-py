@@ -1,10 +1,10 @@
 import numpy as np
 
-from .callbacks import Callback
-from .decomposition import arnoldi_decompose
-from .explicit_restarts import History
-from .ortho import DEFAULT_ORTHONORMALIZER
-from .utils import Which, ordered_schur, rand_normalized_vector
+from ._callbacks import Callback
+from ._decomposition import arnoldi_decompose
+from ._explicit_restarts import History
+from ._ortho import DEFAULT_ORTHONORMALIZER
+from ._utils import Which, ordered_schur, rand_normalized_vector
 
 
 def partial_schur(

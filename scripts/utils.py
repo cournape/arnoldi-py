@@ -9,8 +9,8 @@ from scipy.optimize import linear_sum_assignment
 from scipy.sparse.linalg import LinearOperator, eigs
 from slepc4py import SLEPc
 
-from arnoldi.krylov_schur import partial_schur
-from arnoldi.utils import arg_largest_imag, arg_largest_magnitude, arg_largest_real
+from arnoldi import partial_schur
+from arnoldi._utils import arg_largest_imag, arg_largest_magnitude, arg_largest_real
 
 PETSc.Log.begin()
 

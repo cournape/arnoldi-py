@@ -1,7 +1,7 @@
 import numpy as np
 import numpy.linalg as nlin
 
-from arnoldi.matrices import laplace, laplace_eigen, mark
+from arnoldi._matrices import laplace, laplace_eigen, mark
 
 
 class TestMatrices:

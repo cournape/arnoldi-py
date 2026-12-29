@@ -3,12 +3,12 @@ import pytest
 from scipy.optimize import linear_sum_assignment
 from scipy.sparse.linalg import eigs
 
-from arnoldi.explicit_restarts import (
+from arnoldi._explicit_restarts import (
     explicit_restarts_with_deflation,
     naive_explicit_restarts,
 )
-from arnoldi.matrices import mark
-from arnoldi.utils import arg_largest_real
+from arnoldi._matrices import mark
+from arnoldi._utils import arg_largest_real
 
 from .common import MAX_RETRIES_SHORT
 

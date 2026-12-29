@@ -2,9 +2,9 @@ import numpy as np
 import pytest
 import scipy.sparse as sp
 
-from arnoldi.decomposition import RitzDecomposition, arnoldi_decompose
-from arnoldi.matrices import laplace, mark
-from arnoldi.utils import rand_normalized_vector
+from arnoldi._decomposition import RitzDecomposition, arnoldi_decompose
+from arnoldi._matrices import laplace, mark
+from arnoldi._utils import rand_normalized_vector
 
 from .common import MAX_RETRIES_SHORT
 
