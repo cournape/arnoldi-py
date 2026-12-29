@@ -21,16 +21,7 @@ DTYPES = [
     np.complex64,
 ]
 
-# Tracks the dtypes not supported yet: the orthonormalizers reject real dtypes
-_REAL_NOT_SUPPORTED = pytest.mark.xfail(
-    raises=ValueError, strict=True, reason="real dtypes not supported yet",
-)
-
-ALL_DTYPES = [
-    *DTYPES,
-    pytest.param(np.float64, marks=_REAL_NOT_SUPPORTED),
-    pytest.param(np.float32, marks=_REAL_NOT_SUPPORTED),
-]
+ALL_DTYPES = [*DTYPES, np.float64, np.float32]
 
 norm = np.linalg.norm
 
@@ -41,6 +32,13 @@ def sort_by_criteria(x):
 
 def inject_noise(A):
     A[:] = np.random.randn(*A.shape)
+
+
+def _as_dtype(x, dtype):
+    """ x in dtype, x being real for real dtypes, e.g. a real eigenvector
+    computed in complex arithmetic.
+    """
+    return (x.real if np.dtype(dtype).kind == "f" else x).astype(dtype)
 
 
 def _arnoldi_arrays(v0, m):
@@ -106,7 +104,7 @@ class TestArnoldiDecompositionFunction:
         # the Arnoldi decomposition is initialized with an eigenvector
         _, r_vecs = sp.linalg.eigs(A)
 
-        V, H = _arnoldi_arrays(r_vecs[:, 0].astype(dtype), m)
+        V, H = _arnoldi_arrays(_as_dtype(r_vecs[:, 0], dtype), m)
 
         Vm, Hm, n_iter = arnoldi_decompose(A, V, H, atol)
 
@@ -130,7 +128,7 @@ class TestArnoldiDecompositionFunction:
         # the Arnoldi decomposition is initialized with an eigenvector
         _, r_vecs = sp.linalg.eigs(A)
 
-        V, H = _arnoldi_arrays(r_vecs[:, 0].astype(dtype), m)
+        V, H = _arnoldi_arrays(_as_dtype(r_vecs[:, 0], dtype), m)
 
         ## When
         Vm, Hm, n_iter = arnoldi_decompose(
@@ -147,7 +145,7 @@ class TestArnoldiDecompositionFunction:
         assert_invariants(A, Vm, Hm, n_iter)
 
     @pytest.mark.parametrize("scale", [1e-9, 1e9])
-    @pytest.mark.parametrize("dtype", DTYPES)
+    @pytest.mark.parametrize("dtype", ALL_DTYPES)
     def test_breakdown_is_scale_invariant(self, dtype, scale):
         # The breakdown test is relative to ||A v_j||: scaling A does neither
         # trigger spurious breakdowns (small scale), nor hide actual ones
@@ -162,8 +160,11 @@ class TestArnoldiDecompositionFunction:
         A += sp.diags_array(np.ones(n, dtype=dtype))
         A = scale * A.tocsr()
 
-        _, r_vecs = np.linalg.eig(A.toarray().astype(np.complex128))
-        eigenvector = (r_vecs[:, 0] / norm(r_vecs[:, 0])).astype(dtype)
+        # A has nonnegative entries: its dominant eigenvector is real (Perron
+        # Frobenius), so that it is an eigenvector in real arithmetic as well
+        r_vals, r_vecs = np.linalg.eig(A.toarray().astype(np.complex128))
+        eigenvector = _as_dtype(r_vecs[:, np.argmax(np.abs(r_vals))], dtype)
+        eigenvector /= norm(eigenvector)
 
         ## When
         _, _, n_iter_random = arnoldi_decompose(
@@ -181,7 +182,7 @@ class TestArnoldiDecompositionFunction:
         assert H[n_iter_eigenvector, n_iter_eigenvector - 1] == 0
         assert_invariants(A, V, H, n_iter_eigenvector)
 
-    @pytest.mark.parametrize("dtype", DTYPES)
+    @pytest.mark.parametrize("dtype", ALL_DTYPES)
     def test_restart_on_breakdown_whole_space(self, dtype):
         ## Given
         n = 5
