@@ -4,7 +4,7 @@ from ._callbacks import Callback
 from ._decomposition import arnoldi_decompose
 from ._explicit_restarts import History
 from ._ortho import DEFAULT_ORTHONORMALIZER
-from ._utils import Which, ordered_schur, rand_normalized_vector
+from ._utils import Which, ordered_schur, rand_normalized_vector, to_complex
 
 
 def partial_schur(
@@ -32,8 +32,9 @@ def partial_schur(
         Starting vector of the Krylov space. It does not need to be
         normalized. Defaults to a random vector.
     """
-    # Complex, in the precision of A, e.g. complex64 for float32 A
-    dtype = np.promote_types(A.dtype, np.complex64)
+    # Real arithmetic is not supported yet
+    A = to_complex(A)
+    dtype = A.dtype
 
     if stopping_criterion is None:
         tol = np.sqrt(np.finfo(dtype).eps)
