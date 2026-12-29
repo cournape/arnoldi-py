@@ -3,14 +3,21 @@ import dataclasses
 import numpy as np
 import numpy.linalg as nlin
 
+from .errors import ArnoldiBreakdownError
 from .ortho import DEFAULT_ORTHONORMALIZER
-from .utils import arg_largest_magnitude
+from .utils import arg_largest_magnitude, rand_normalized_vector
 
 norm = nlin.norm
 
 
+# Number of random vectors tried to extend the basis after a breakdown, as
+# ARPACK's getv0
+_MAX_BREAKDOWN_RETRIES = 5
+
+
 def arnoldi_decompose(A, V, H, invariant_tol=None, *, start_dim=0,
-                      max_dim=None, orthonormalize=None):
+                      max_dim=None, orthonormalize=None,
+                      restart_on_breakdown=False):
     """Run the arnoldi decomposition for square matrix a of dimension n.
 
     Parameters
@@ -27,6 +34,14 @@ def arnoldi_decompose(A, V, H, invariant_tol=None, *, start_dim=0,
         decomposition has a norm below that threshold.
     max_dim : int
         Max dimension of the Krylov space. By default, guessed from V.shape
+    restart_on_breakdown : bool
+        What to do on a breakdown ("lucky break"), i.e. when the Krylov space
+        is an invariant subspace of A. If False, stop and return the
+        decomposition built so far. If True, do as ARPACK: set the coupling
+        entry of H to 0, and continue with a random vector orthogonal to the
+        current basis. H is then block upper triangular, and the Ritz pairs of
+        the invariant block are exact. If the basis already spans the whole
+        space, the residual vector is set to 0.
 
     Returns
     -------
@@ -35,7 +50,8 @@ def arnoldi_decompose(A, V, H, invariant_tol=None, *, start_dim=0,
     n_iter : int
         <= max_dim. The number of iterations actually run. Is lower than
         max_dim in case a "lucky break" is found, i.e. the Krylov basis
-        invariant is lower dimension than max_dim
+        invariant is lower dimension than max_dim, and restart_on_breakdown is
+        False
     """
     # Logic of sqrt copied from Julia's ArnoldiMethod.jl package
     if invariant_tol is None:
@@ -61,13 +77,43 @@ def arnoldi_decompose(A, V, H, invariant_tol=None, *, start_dim=0,
 
         beta, breakdown = orthonormalize(w, V[:, :j+1], H[:j+1, j], invariant_tol)
         if breakdown:
-            max_dim = j + 1
-            return V[:, :max_dim+1], H[:max_dim+1, :max_dim], max_dim
+            if not restart_on_breakdown:
+                max_dim = j + 1
+                return V[:, :max_dim+1], H[:max_dim+1, :max_dim], max_dim
+            # Decouple the invariant subspace, and extend the basis with a new
+            # direction. Even at the last column, the residual vector must be
+            # a valid basis vector: Krylov-Schur restarts from it.
+            H[j + 1, j] = 0
+            _extend_basis(w, V[:, :j+1], invariant_tol, orthonormalize)
         else:
             H[j + 1, j] = beta
             w /= beta
 
     return V[:, :max_dim+1], H[:max_dim+1, :max_dim], max_dim
+
+
+def _extend_basis(w, V, invariant_tol, orthonormalize):
+    """ Set w to a random unit vector orthogonal to the orthonormal basis V.
+
+    If V already spans the whole space, set w to 0 instead.
+    """
+    n, j = V.shape
+    if j == n:
+        w[:] = 0
+        return
+
+    h = np.empty(j, dtype=V.dtype)
+    for _ in range(_MAX_BREAKDOWN_RETRIES):
+        w[:] = rand_normalized_vector(n, V.dtype)
+        beta, breakdown = orthonormalize(w, V, h, invariant_tol)
+        if not breakdown:
+            w /= beta
+            return
+
+    raise ArnoldiBreakdownError(
+        "Could not build an Arnoldi factorization: no random vector "
+        f"orthogonal to the {j} basis vectors found"
+    )
 
 
 @dataclasses.dataclass

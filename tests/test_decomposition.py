@@ -136,6 +136,60 @@ class TestArnoldiDecompositionFunction:
         assert Hm.shape == (n_iter+1, 1)
         assert_invariants(A, Vm, Hm, n_iter)
 
+    def test_restart_on_breakdown(self):
+        ## Given
+        n = 10
+        m = 6
+        dtype = np.complex128
+
+        A = sp.random(n, n, density=5 / n, dtype=dtype)
+        A += sp.diags_array(np.ones(n))
+
+        # the Arnoldi decomposition is initialized with an eigenvector
+        _, r_vecs = sp.linalg.eigs(A)
+
+        V = np.zeros((n, m+1), dtype=dtype)
+        H = np.zeros((m+1, m), dtype=dtype)
+        V[:, 0] = r_vecs[:, 0]
+
+        ## When
+        Vm, Hm, n_iter = arnoldi_decompose(
+            A, V, H, ATOL, restart_on_breakdown=True
+        )
+
+        ## Then
+        # The basis is extended past the breakdown, up to max_dim
+        assert n_iter == m
+        assert Vm.shape == (n, m+1)
+        assert Hm.shape == (m+1, m)
+        # The invariant subspace is decoupled from the rest of the basis
+        assert Hm[1, 0] == 0
+        assert_invariants(A, Vm, Hm, n_iter)
+
+    def test_restart_on_breakdown_whole_space(self):
+        ## Given
+        n = 5
+        dtype = np.complex128
+
+        A = np.diag(np.arange(1, n+1)).astype(dtype)
+
+        V = np.zeros((n, n+1), dtype=dtype)
+        H = np.zeros((n+1, n), dtype=dtype)
+        V[:, 0] = basis_vector(n, 1, dtype)
+
+        ## When
+        # Every step breaks down: e_1, then each random vector is replaced
+        Vm, Hm, n_iter = arnoldi_decompose(
+            A, V, H, ATOL, restart_on_breakdown=True
+        )
+
+        ## Then
+        # Once the basis spans the whole space, the residual vector is 0
+        assert n_iter == n
+        np.testing.assert_array_equal(Vm[:, n], 0)
+        assert Hm[n, n-1] == 0
+        assert_invariants(A, Vm, Hm, n_iter)
+
 
 class TestEigenValues:
     @pytest.mark.parametrize(

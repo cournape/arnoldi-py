@@ -9,7 +9,7 @@ from .utils import Which, ordered_schur, rand_normalized_vector
 
 def partial_schur(
     A, nev, *, max_dim=None, stopping_criterion=None, max_restarts=100,
-    which="LM", p=None, orthonormalize=None, callback=None,
+    which="LM", p=None, orthonormalize=None, callback=None, v0=None,
 ):
     """ Compute a partial Schur decompositiokn using the Krylov-Schur algorithm
 
@@ -18,12 +18,18 @@ def partial_schur(
     A : ndarray of shape (n, n)
         square matrix to be decomposed
     nev : int
-        Number of requested eigen pairs
+        Number of requested eigen pairs, with 1 <= nev < n
+    max_dim : int, optional
+        Maximum dimension of the Krylov space, with nev < max_dim <= n.
+        Defaults to min(max(2 * nev + 1, 20), n).
     which : Which, str or callable
         Which eigenvalues to compute: a Which member or its string value
         ("LM", "LR" or "LI"), or a custom sort function taking an array of
         eigenvalues and returning their indices from most to least wanted.
         Defaults to "LM" (largest magnitude).
+    v0 : ndarray of shape (n,), optional
+        Starting vector of the Krylov space. It does not need to be
+        normalized. Defaults to a random vector.
     """
     if stopping_criterion is None:
         tol = np.sqrt(np.finfo(A.dtype).eps)
@@ -37,11 +43,23 @@ def partial_schur(
 
     assert max_restarts > 0
 
+    if A.ndim != 2 or A.shape[0] != A.shape[1]:
+        raise ValueError(f"A must be a square matrix, got shape {A.shape}")
     n = A.shape[0]
-    assert A.shape[1] == n
+
+    if not 1 <= nev < n:
+        raise ValueError(f"nev must satisfy 1 <= nev < n = {n}, got {nev}")
 
     if max_dim is None:
         max_dim = min(max(2 * nev + 1, 20), n)
+    else:
+        # max_dim > nev: the Krylov space needs room beyond the wanted Ritz
+        # pairs to restart. max_dim <= n: the space cannot be bigger than C^n.
+        if not nev < max_dim <= n:
+            raise ValueError(
+                f"max_dim must satisfy nev = {nev} < max_dim <= n = {n}, "
+                f"got {max_dim}"
+            )
 
     if callback is None:
         callback = Callback()
@@ -63,30 +81,37 @@ def partial_schur(
     V = np.zeros((n, max_dim+1), dtype=dtype, order="F")
     H = np.zeros((max_dim+1, max_dim), dtype=dtype)
 
-    v0 = rand_normalized_vector(n, dtype)
+    if v0 is None:
+        v0 = rand_normalized_vector(n, dtype)
+    else:
+        # Copy, so that normalizing never modifies the caller's array
+        v0 = np.array(v0, dtype=dtype, copy=True)
+        if v0.shape != (n,):
+            raise ValueError(f"v0 must have shape ({n},), got {v0.shape}")
+        v0_norm = np.linalg.norm(v0)
+        if v0_norm == 0:
+            raise ValueError("v0 must be nonzero")
+        v0 /= v0_norm
     V[:, 0] = v0
 
     history = History.from_k(nev)
     has_converged = False
 
+    matvecs = 0
     start_dim = 0
 
     for restart in range(max_restarts):
         callback.on_arnoldi_start(restart, A, V, H, start_dim, max_dim)
         V_a, H_a, m = arnoldi_decompose(
             A, V, H, max_dim=max_dim, start_dim=start_dim, invariant_tol=tol,
-            orthonormalize=orthonormalize
+            orthonormalize=orthonormalize, restart_on_breakdown=True,
         )
+        # One matvec per new basis vector, for columns start_dim..m-1
+        matvecs += m - start_dim
         callback.on_arnoldi_end(restart, A, V, H, m)
 
-        if m != max_dim:
-            happy_breakdown = True
-            raise ValueError("Happy breakdown not supported yet")
-        else:
-            happy_breakdown = False
-
-        # FIXME: this logic is broken
-        matvecs = restart * (max_dim - nev) + (m - nev)
+        # On breakdown, arnoldi_decompose extends the basis to max_dim
+        assert m == max_dim
 
         V_active = V_a[:, :m]
         H_active = H_a[:m, :m]
@@ -101,7 +126,8 @@ def partial_schur(
         )
 
         for k in range(nev):
-            if approximate_convergence[k] <= tol:
+            # restarts[k] == 0: k has not converged before
+            if approximate_convergence[k] <= tol and history.restarts[k] == 0:
                 history.matvecs[k] = matvecs
                 history.restarts[k] = restart + 1
 
@@ -138,11 +164,14 @@ def partial_schur(
         callback.on_restart_end(
             restart, n_converged, ritz_values, approximate_convergence
         )
-        has_converged = happy_breakdown or n_converged >= nev
+        has_converged = n_converged >= nev
         if has_converged:
             break
 
         start_dim = p
+
+    history.total_matvecs = matvecs
+    history.total_restarts = restart + 1
 
     if not has_converged:
         raise ValueError("Has not converged !")
