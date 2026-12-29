@@ -176,6 +176,9 @@ class TestArnoldiDecompositionFunction:
         ## Then
         assert n_iter_random == m
         assert n_iter_eigenvector == 1
+        # The residual left by the breakdown is discarded, whatever its scale
+        np.testing.assert_array_equal(V[:, n_iter_eigenvector], 0)
+        assert H[n_iter_eigenvector, n_iter_eigenvector - 1] == 0
         assert_invariants(A, V, H, n_iter_eigenvector)
 
     @pytest.mark.parametrize("dtype", DTYPES)

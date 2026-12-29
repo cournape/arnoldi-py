@@ -39,7 +39,8 @@ def arnoldi_decompose(A, V, H, invariant_tol=None, *, start_dim=0,
     restart_on_breakdown : bool
         What to do on a breakdown ("lucky break"), i.e. when the Krylov space
         is an invariant subspace of A. If False, stop and return the
-        decomposition built so far. If True, do as ARPACK: set the coupling
+        decomposition built so far, with the last vector of V and the
+        coupling entry of H set to 0. If True, do as ARPACK: set the coupling
         entry of H to 0, and continue with a random vector orthogonal to the
         current basis. H is then block upper triangular, and the Ritz pairs of
         the invariant block are exact. If the basis already spans the whole
@@ -80,6 +81,10 @@ def arnoldi_decompose(A, V, H, invariant_tol=None, *, start_dim=0,
         beta, breakdown = orthonormalize(w, V[:, :j+1], H[:j+1, j], invariant_tol)
         if breakdown:
             if not restart_on_breakdown:
+                # w is the residual left by orthonormalization, below
+                # invariant_tol * ||A v_j||: it is not a basis vector
+                H[j + 1, j] = 0
+                w[:] = 0
                 max_dim = j + 1
                 return V[:, :max_dim+1], H[:max_dim+1, :max_dim], max_dim
             # Decouple the invariant subspace, and extend the basis with a new
