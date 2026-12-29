@@ -2,9 +2,8 @@ import numpy as np
 import pytest
 import scipy as sp
 
-from arnoldi.krylov_schur import partial_schur
-from arnoldi.matrices import mark
-from arnoldi.utils import Which
+from arnoldi import Which, partial_schur
+from arnoldi._matrices import mark
 
 from .common import random_unitary_matrix
 

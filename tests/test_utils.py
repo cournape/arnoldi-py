@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from arnoldi.utils import ordered_schur
+from arnoldi._utils import ordered_schur
 
 
 # Values taken from scipy.sparse.linalg ARPACK tests

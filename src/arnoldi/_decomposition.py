@@ -3,9 +3,9 @@ import dataclasses
 import numpy as np
 import numpy.linalg as nlin
 
-from .errors import ArnoldiBreakdownError
-from .ortho import DEFAULT_ORTHONORMALIZER
-from .utils import arg_largest_magnitude, rand_normalized_vector
+from ._errors import ArnoldiBreakdownError
+from ._ortho import DEFAULT_ORTHONORMALIZER
+from ._utils import arg_largest_magnitude, rand_normalized_vector
 
 norm = nlin.norm
 

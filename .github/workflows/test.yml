@@ -25,3 +25,5 @@ jobs:
         run: make tests
       - name: Check format
         run: make lint
+      - name: Run the README examples
+        run: make readme
