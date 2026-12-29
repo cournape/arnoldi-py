@@ -4,12 +4,12 @@ from .callbacks import Callback
 from .decomposition import arnoldi_decompose
 from .explicit_restarts import History
 from .ortho import DEFAULT_ORTHONORMALIZER
-from .utils import arg_largest_magnitude, ordered_schur, rand_normalized_vector
+from .utils import Which, ordered_schur, rand_normalized_vector
 
 
 def partial_schur(
     A, nev, *, max_dim=None, stopping_criterion=None, max_restarts=100,
-    sort_function=None, p=None, orthonormalize=None, callback=None,
+    which="LM", p=None, orthonormalize=None, callback=None,
 ):
     """ Compute a partial Schur decompositiokn using the Krylov-Schur algorithm
 
@@ -19,14 +19,18 @@ def partial_schur(
         square matrix to be decomposed
     nev : int
         Number of requested eigen pairs
+    which : Which, str or callable
+        Which eigenvalues to compute: a Which member or its string value
+        ("LM", "LR" or "LI"), or a custom sort function taking an array of
+        eigenvalues and returning their indices from most to least wanted.
+        Defaults to "LM" (largest magnitude).
     """
     if stopping_criterion is None:
         tol = np.sqrt(np.finfo(A.dtype).eps)
     else:
         tol = stopping_criterion
 
-    if sort_function is None:
-        sort_function = arg_largest_magnitude
+    sort_function = which if callable(which) else Which(which).sort_function
 
     if orthonormalize is None:
         orthonormalize = DEFAULT_ORTHONORMALIZER

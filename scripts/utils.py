@@ -211,7 +211,7 @@ def arnoldi_py_eig(A, parameters: EigensolverParameters):
         max_dim=parameters.ncv,
         stopping_criterion=parameters.tol,
         max_restarts=parameters.max_restarts,
-        sort_function=WHICH_TO_SORT[parameters.which],
+        which=parameters.which,
         p=parameters.p,
     )
     elapsed = time.perf_counter() - t0
