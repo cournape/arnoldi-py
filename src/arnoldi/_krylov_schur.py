@@ -16,7 +16,8 @@ def partial_schur(
     Parameters
     ----------
     A : ndarray of shape (n, n)
-        square matrix to be decomposed
+        square matrix to be decomposed. Its dtype gives the precision, single
+        or double, of the computation.
     nev : int
         Number of requested eigen pairs, with 1 <= nev < n
     max_dim : int, optional
@@ -31,8 +32,11 @@ def partial_schur(
         Starting vector of the Krylov space. It does not need to be
         normalized. Defaults to a random vector.
     """
+    # Complex, in the precision of A, e.g. complex64 for float32 A
+    dtype = np.promote_types(A.dtype, np.complex64)
+
     if stopping_criterion is None:
-        tol = np.sqrt(np.finfo(A.dtype).eps)
+        tol = np.sqrt(np.finfo(dtype).eps)
     else:
         tol = stopping_criterion
 
@@ -73,8 +77,6 @@ def partial_schur(
     else:
         use_dynamic_p = False
         assert nev <= p < max_dim
-
-    dtype = np.complex128
 
     # Using order=F significantly speeds up the cases where orthonormalization
     # is a bottleneck. Observed 3x performance increase in some cases
