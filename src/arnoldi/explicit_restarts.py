@@ -10,8 +10,12 @@ norm = np.linalg.norm
 
 @dataclasses.dataclass
 class History:
+    # Per wanted eigenvalue: matvecs and restarts when it first converged
     matvecs: np.ndarray
     restarts: np.ndarray
+    # Over the whole solve
+    total_matvecs: int = 0
+    total_restarts: int = 0
 
     @classmethod
     def from_k(cls, k):
@@ -20,10 +24,6 @@ class History:
     @property
     def k(self):
         return self.matvecs.shape[0]
-
-    @property
-    def total_matvecs(self):
-        return self.matvecs.sum()
 
 
 def naive_explicit_restarts(A, m=None, *, stopping_criterion=None, max_restarts=10):

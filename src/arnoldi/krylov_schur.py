@@ -97,6 +97,7 @@ def partial_schur(
     history = History.from_k(nev)
     has_converged = False
 
+    matvecs = 0
     start_dim = 0
 
     for restart in range(max_restarts):
@@ -105,6 +106,8 @@ def partial_schur(
             A, V, H, max_dim=max_dim, start_dim=start_dim, invariant_tol=tol,
             orthonormalize=orthonormalize
         )
+        # One matvec per new basis vector, for columns start_dim..m-1
+        matvecs += m - start_dim
         callback.on_arnoldi_end(restart, A, V, H, m)
 
         if m != max_dim:
@@ -112,9 +115,6 @@ def partial_schur(
             raise ValueError("Happy breakdown not supported yet")
         else:
             happy_breakdown = False
-
-        # FIXME: this logic is broken
-        matvecs = restart * (max_dim - nev) + (m - nev)
 
         V_active = V_a[:, :m]
         H_active = H_a[:m, :m]
@@ -129,7 +129,8 @@ def partial_schur(
         )
 
         for k in range(nev):
-            if approximate_convergence[k] <= tol:
+            # restarts[k] == 0: k has not converged before
+            if approximate_convergence[k] <= tol and history.restarts[k] == 0:
                 history.matvecs[k] = matvecs
                 history.restarts[k] = restart + 1
 
@@ -171,6 +172,9 @@ def partial_schur(
             break
 
         start_dim = p
+
+    history.total_matvecs = matvecs
+    history.total_restarts = restart + 1
 
     if not has_converged:
         raise ValueError("Has not converged !")

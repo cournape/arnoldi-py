@@ -75,6 +75,33 @@ class TestPartialSchur:
         # The caller's array is not modified
         np.testing.assert_array_equal(v0, v0_copy)
 
+    def test_matvec_count(self):
+        ## Given
+        A = random_unitary_matrix(50, rng=0)
+        k = 3
+        m = 12
+
+        n_matvecs = 0
+
+        def matvec(x):
+            nonlocal n_matvecs
+            n_matvecs += 1
+            return A @ x
+
+        op = sp.sparse.linalg.LinearOperator(A.shape, matvec=matvec, dtype=A.dtype)
+
+        ## When
+        _, _, history = partial_schur(op, k, max_dim=m, v0=np.ones(A.shape[0]))
+
+        ## Then
+        assert history.total_matvecs == n_matvecs
+        # Several restarts, so the count is not just the first Arnoldi run
+        assert history.total_restarts > 1
+        # Each eigenvalue converged at some restart, at most at the last one
+        assert np.all(history.restarts >= 1)
+        assert np.all(history.restarts <= history.total_restarts)
+        assert np.all(history.matvecs <= history.total_matvecs)
+
 class TestWhichMode:
     """ Check that each which mode finds the wanted eigenvalues, in order. """
 
