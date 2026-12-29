@@ -8,8 +8,30 @@ from arnoldi._utils import rand_normalized_vector
 
 from .common import MAX_RETRIES_SHORT
 
-ATOL = 1e-8
-RTOL = 1e-4
+# (rtol, atol) per dtype for checking the Arnoldi invariants. The atol is also
+# used as the invariant (breakdown) tolerance of the decomposition.
+TOLERANCES = {
+    np.dtype(np.float64): (1e-4, 1e-8),
+    np.dtype(np.complex128): (1e-4, 1e-8),
+    np.dtype(np.float32): (1e-3, 1e-5),
+    np.dtype(np.complex64): (1e-3, 1e-5),
+}
+
+DTYPES = [
+    np.complex128,
+    np.complex64,
+]
+
+# Tracks the dtypes not supported yet: the orthonormalizers reject real dtypes
+_REAL_NOT_SUPPORTED = pytest.mark.xfail(
+    raises=ValueError, strict=True, reason="real dtypes not supported yet",
+)
+
+ALL_DTYPES = [
+    *DTYPES,
+    pytest.param(np.float64, marks=_REAL_NOT_SUPPORTED),
+    pytest.param(np.float32, marks=_REAL_NOT_SUPPORTED),
+]
 
 norm = np.linalg.norm
 
@@ -31,6 +53,10 @@ def basis_vector(n, k, dtype=np.int64):
     return ret
 
 
+def tolerances(dtype):
+    return TOLERANCES[np.dtype(dtype)]
+
+
 def assert_invariants(A, V, H, m):
     """Raise an assertion error if Arnoldi decomposition invariants are not
     respected.
@@ -45,6 +71,7 @@ def assert_invariants(A, V, H, m):
     See eqs. 6.8 and 6.9 of Numerical Methods for Large Eigenvalue
     Problems, 2nd edition.
     """
+    rtol, atol = tolerances(V.dtype)
     e_m = basis_vector(m, m, V.dtype)
 
     V_m = V[:, :m]
@@ -52,29 +79,30 @@ def assert_invariants(A, V, H, m):
 
     # the arnoldi basis V is orthonormal
     np.testing.assert_allclose(
-        V_m.conj().T @ V_m, np.eye(m), rtol=RTOL, atol=ATOL
+        V_m.conj().T @ V_m, np.eye(m), rtol=rtol, atol=atol
     )
 
     # the arnoldi decomposition invariants are respected
     np.testing.assert_allclose(
         A @ V_m,
         V_m @ H_m + H[-1, -1] * np.outer(V[:, -1], e_m),
-        rtol=RTOL,
-        atol=ATOL,
+        rtol=rtol,
+        atol=atol,
     )
 
-    np.testing.assert_allclose(V_m.conj().T @ A @ V_m, H_m, rtol=RTOL, atol=ATOL)
+    np.testing.assert_allclose(V_m.conj().T @ A @ V_m, H_m, rtol=rtol, atol=atol)
 
 
 class TestArnoldiDecompositionFunction:
-    def test_invariant_simple(self):
+    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    def test_invariant_simple(self, dtype):
         ## Given
         n = 10
         m = 6
-        dtype = np.complex128
+        _, atol = tolerances(dtype)
 
         A = sp.random(n, n, density=5 / n, dtype=dtype)
-        A += sp.diags_array(np.ones(n))
+        A += sp.diags_array(np.ones(n, dtype=dtype))
 
         V = np.zeros((n, m+1), dtype=dtype)
         H = np.zeros((m+1, m), dtype=dtype)
@@ -82,20 +110,21 @@ class TestArnoldiDecompositionFunction:
         V[:, 0] = rand_normalized_vector(n, dtype)
 
         ## When
-        Va, Ha, n_iter = arnoldi_decompose(A, V, H, ATOL)
+        Va, Ha, n_iter = arnoldi_decompose(A, V, H, atol)
 
         ## Then
         assert_invariants(A, Va, Ha, n_iter)
 
-    def test_max_dim_support(self):
+    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    def test_max_dim_support(self, dtype):
         ## Given
         n = 10
         m = 6
         max_dim = 3
-        dtype = np.complex128
+        _, atol = tolerances(dtype)
 
         A = sp.random(n, n, density=5 / n, dtype=dtype)
-        A += sp.diags_array(np.ones(n))
+        A += sp.diags_array(np.ones(n, dtype=dtype))
 
         V = np.zeros((n, m+1), dtype=dtype)
         H = np.zeros((m+1, m), dtype=dtype)
@@ -103,21 +132,22 @@ class TestArnoldiDecompositionFunction:
         V[:, 0] = rand_normalized_vector(n, dtype)
 
         ## When
-        Va, Ha, n_iter = arnoldi_decompose(A, V, H, ATOL, max_dim=max_dim)
+        Va, Ha, n_iter = arnoldi_decompose(A, V, H, atol, max_dim=max_dim)
 
         ## Then
         assert Va.shape == (n, max_dim+1)
         assert Ha.shape == (max_dim+1, max_dim)
         assert_invariants(A, Va, Ha, n_iter)
 
-    def test_converge_first_iteration(self):
+    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    def test_converge_first_iteration(self, dtype):
         ## Given
         n = 10
         m = 6
-        dtype = np.complex128
+        _, atol = tolerances(dtype)
 
         A = sp.random(n, n, density=5 / n, dtype=dtype)
-        A += sp.diags_array(np.ones(n))
+        A += sp.diags_array(np.ones(n, dtype=dtype))
 
         ## When
         # the Arnoldi decomposition is initialized with an eigenvector
@@ -127,7 +157,7 @@ class TestArnoldiDecompositionFunction:
         H = np.zeros((m+1, m), dtype=dtype)
         V[:, 0] = r_vecs[:, 0]
 
-        Vm, Hm, n_iter = arnoldi_decompose(A, V, H, ATOL)
+        Vm, Hm, n_iter = arnoldi_decompose(A, V, H, atol)
 
         ## Then
         # Only one iteration is expected
@@ -136,14 +166,15 @@ class TestArnoldiDecompositionFunction:
         assert Hm.shape == (n_iter+1, 1)
         assert_invariants(A, Vm, Hm, n_iter)
 
-    def test_restart_on_breakdown(self):
+    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    def test_restart_on_breakdown(self, dtype):
         ## Given
         n = 10
         m = 6
-        dtype = np.complex128
+        _, atol = tolerances(dtype)
 
         A = sp.random(n, n, density=5 / n, dtype=dtype)
-        A += sp.diags_array(np.ones(n))
+        A += sp.diags_array(np.ones(n, dtype=dtype))
 
         # the Arnoldi decomposition is initialized with an eigenvector
         _, r_vecs = sp.linalg.eigs(A)
@@ -154,7 +185,7 @@ class TestArnoldiDecompositionFunction:
 
         ## When
         Vm, Hm, n_iter = arnoldi_decompose(
-            A, V, H, ATOL, restart_on_breakdown=True
+            A, V, H, atol, restart_on_breakdown=True
         )
 
         ## Then
@@ -166,10 +197,11 @@ class TestArnoldiDecompositionFunction:
         assert Hm[1, 0] == 0
         assert_invariants(A, Vm, Hm, n_iter)
 
-    def test_restart_on_breakdown_whole_space(self):
+    @pytest.mark.parametrize("dtype", DTYPES)
+    def test_restart_on_breakdown_whole_space(self, dtype):
         ## Given
         n = 5
-        dtype = np.complex128
+        _, atol = tolerances(dtype)
 
         A = np.diag(np.arange(1, n+1)).astype(dtype)
 
@@ -180,7 +212,7 @@ class TestArnoldiDecompositionFunction:
         ## When
         # Every step breaks down: e_1, then each random vector is replaced
         Vm, Hm, n_iter = arnoldi_decompose(
-            A, V, H, ATOL, restart_on_breakdown=True
+            A, V, H, atol, restart_on_breakdown=True
         )
 
         ## Then
@@ -256,8 +288,9 @@ class TestRitzDecomposition:
         ritz = self.compute_ritz(A, m, k, sort_function=sort_function)
 
         ## Then
+        rtol, atol = tolerances(ritz.vectors.dtype)
         overlap = np.linalg.norm(ritz.vectors.T @ r_vecs) / np.sqrt(k)
-        np.testing.assert_allclose(overlap, 1, rtol=1e-4, atol=ATOL)
+        np.testing.assert_allclose(overlap, 1, rtol=rtol, atol=atol)
 
         residuals = norm(A @ ritz.vectors - ritz.values * ritz.vectors)
         assert residuals <= 2 * 10**(-precision)
@@ -273,11 +306,12 @@ class TestRitzDecomposition:
         ritz = self.compute_ritz(A, m, k)
 
         ## Then
+        rtol, atol = tolerances(ritz.vectors.dtype)
         residuals = norm(A @ ritz.vectors - ritz.values * ritz.vectors, axis=0)
         np.testing.assert_allclose(ritz.compute_true_residuals(A),
-                                   residuals, rtol=RTOL, atol=ATOL)
+                                   residuals, rtol=rtol, atol=atol)
         np.testing.assert_allclose(ritz.approximate_residuals, residuals,
-                                   rtol=RTOL, atol=ATOL)
+                                   rtol=rtol, atol=atol)
 
     def test_max_dim(self):
         # Ensure max_dim is correctly implemented in RitzDecomposition
@@ -303,11 +337,12 @@ class TestRitzDecomposition:
         ritz = RitzDecomposition.from_v_and_h(V, H, k, max_dim=max_dim)
 
         ## Then
+        rtol, atol = tolerances(dtype)
         with pytest.raises(AssertionError):
             np.testing.assert_allclose(broken_ritz.compute_true_residuals(A),
                                        broken_ritz.approximate_residuals,
-                                       rtol=RTOL, atol=ATOL)
+                                       rtol=rtol, atol=atol)
 
         np.testing.assert_allclose(ritz.compute_true_residuals(A),
-                                   ritz.approximate_residuals, rtol=RTOL,
-                                   atol=ATOL)
+                                   ritz.approximate_residuals, rtol=rtol,
+                                   atol=atol)

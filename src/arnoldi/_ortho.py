@@ -1,9 +1,27 @@
 import numpy as np
 from scipy.linalg import get_blas_funcs
 
-nrm2, gemv = get_blas_funcs(("nrm2", "gemv"), dtype=np.complex128)
-
 M_SQRT1_2 = np.sqrt(0.5)
+
+_BLAS_FUNCS = {
+    np.dtype(dtype): get_blas_funcs(("nrm2", "gemv"), dtype=dtype)
+    for dtype in (np.complex64, np.complex128)
+}
+
+
+def _blas_funcs(w, V):
+    """ nrm2 and gemv BLAS functions for the working precision of w and V,
+    and the real scalar type of that precision.
+
+    f2py's nrm2 returns a python float: casting it to the real scalar type
+    gives beta the working precision, as for numpy based orthonormalizers.
+    """
+    dtype = np.result_type(w, V)
+    try:
+        nrm2, gemv = _BLAS_FUNCS[dtype]
+    except KeyError:
+        raise ValueError(f"Unsupported dtype {dtype}") from None
+    return nrm2, gemv, np.finfo(dtype).dtype.type
 
 
 def dgks_mgs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8,
@@ -88,6 +106,7 @@ def dgks_gs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8,
     from Giraud, Langou, Rozložník (2005) for details.
     """
     j = V.shape[1]
+    nrm2, gemv, real = _blas_funcs(w, V)
 
     beta_before = nrm2(w)
 
@@ -104,6 +123,7 @@ def dgks_gs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8,
         w -= gemv(1.0, V, tmp)
         beta = nrm2(w)
 
+    beta = real(beta)
     return beta, beta < tol
 
 
@@ -129,6 +149,7 @@ def double_gs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8):
 
     """
     j = V.shape[1]
+    nrm2, gemv, real = _blas_funcs(w, V)
 
     tmp = gemv(1.0, V, w, trans=2)
     h[:j+1] = tmp
@@ -137,7 +158,7 @@ def double_gs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8):
     tmp = gemv(1.0, V, w, trans=2)
     h[:j+1] += tmp
     w -= gemv(1.0, V, tmp)
-    beta = nrm2(w)
+    beta = real(nrm2(w))
 
     return beta, beta < tol
 
