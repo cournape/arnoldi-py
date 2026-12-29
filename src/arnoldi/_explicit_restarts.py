@@ -3,7 +3,7 @@ import dataclasses
 import numpy as np
 
 from ._decomposition import RitzDecomposition, arnoldi_decompose
-from ._utils import arg_largest_magnitude, rand_normalized_vector
+from ._utils import arg_largest_magnitude, rand_normalized_vector, to_complex
 
 norm = np.linalg.norm
 
@@ -32,7 +32,9 @@ def naive_explicit_restarts(A, m=None, *, stopping_criterion=None, max_restarts=
     else:
         tol = stopping_criterion
 
-    dtype = np.promote_types(A.dtype, np.complex64)
+    # Real arithmetic is not supported
+    A = to_complex(A)
+    dtype = A.dtype
 
     n = A.shape[0]
     k = 1  # Naive arnoldi w/o restart only really works for 1 eigenvalue
@@ -95,7 +97,9 @@ def explicit_restarts_with_deflation(
     if max_dim is None:
         max_dim = min(max(2 * nev + 1, 20), n)
 
-    dtype = np.complex128
+    # Real arithmetic is not supported
+    A = to_complex(A)
+    dtype = A.dtype
 
     V = np.zeros((n, max_dim+1), dtype=dtype)
     H = np.zeros((max_dim+1, max_dim), dtype=dtype)

@@ -149,6 +149,26 @@ class TestPartialSchur:
         np.testing.assert_allclose(np.diag(T), [50, 49, 48, 47], atol=tol)
 
 
+class TestRealMatrix:
+    # Real arithmetic is not supported yet: a real matrix is computed in the
+    # complex dtype of its precision
+    @pytest.mark.parametrize("dtype, expected", [
+        (np.float32, np.complex64),
+        (np.float64, np.complex128),
+    ])
+    def test_complex_result(self, dtype, expected):
+        ## Given
+        A = mark(10).astype(dtype)
+
+        ## When
+        Q, T, _ = partial_schur(A, 3, max_dim=20, which="LR", max_restarts=1000)
+
+        ## Then
+        assert Q.dtype == np.dtype(expected)
+        assert T.dtype == np.dtype(expected)
+        _assert_partial_schur(A.astype(expected), Q, T)
+
+
 class TestRepeatedEigenvalues:
     # Known limitation of single vector Krylov methods: the Krylov space of a
     # start vector only holds 1 direction of each eigenspace. Missing copies of

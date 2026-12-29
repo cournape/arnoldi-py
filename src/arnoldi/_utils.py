@@ -3,6 +3,37 @@ import enum
 import numpy as np
 from scipy.linalg import schur
 from scipy.linalg.lapack import ctrexc, dtrexc, strexc, ztrexc
+from scipy.sparse.linalg import LinearOperator
+
+
+def working_dtype(dtype):
+    """ The dtype of the computations for a matrix of the given dtype.
+
+    As scipy's ARPACK wrapper: float32, float64, complex64 and complex128 are
+    kept, other dtypes that can be cast to float64 (e.g. integers) give
+    float64, and the rest raise a ValueError.
+    """
+    dtype = np.dtype(dtype)
+    if dtype.char in "fdFD":
+        return dtype
+    if np.can_cast(dtype, np.float64):
+        return np.dtype(np.float64)
+    raise ValueError(
+        f"Unsupported dtype {dtype}: expected float32, float64, complex64 or "
+        "complex128"
+    )
+
+
+def to_complex(A):
+    """ A converted to the complex dtype of its precision, e.g. complex64 for
+    float32 A, for the algorithms that only support complex arithmetic.
+    """
+    dtype = np.promote_types(working_dtype(A.dtype), np.complex64)
+    if A.dtype == dtype:
+        return A
+    if isinstance(A, LinearOperator):
+        raise ValueError("Real LinearOperator are not supported yet")
+    return A.astype(dtype)
 
 
 def rand_normalized_vector(n, dtype=np.float64):

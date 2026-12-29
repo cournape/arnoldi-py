@@ -5,7 +5,7 @@ import numpy.linalg as nlin
 
 from ._errors import ArnoldiBreakdownError
 from ._ortho import DEFAULT_ORTHONORMALIZER
-from ._utils import arg_largest_magnitude, rand_normalized_vector
+from ._utils import arg_largest_magnitude, rand_normalized_vector, working_dtype
 
 norm = nlin.norm
 
@@ -56,9 +56,16 @@ def arnoldi_decompose(A, V, H, invariant_tol=None, *, start_dim=0,
         invariant is lower dimension than max_dim, and restart_on_breakdown is
         False
     """
+    dtype = working_dtype(A.dtype)
+    if V.dtype != dtype or H.dtype != dtype:
+        raise ValueError(
+            f"V and H must be {dtype} for A of dtype {A.dtype}, got V: "
+            f"{V.dtype}, H: {H.dtype}"
+        )
+
     # Logic of sqrt copied from Julia's ArnoldiMethod.jl package
     if invariant_tol is None:
-        invariant_tol = np.sqrt(np.finfo(A.dtype).eps)
+        invariant_tol = np.sqrt(np.finfo(dtype).eps)
     if orthonormalize is None:
         orthonormalize = DEFAULT_ORTHONORMALIZER
 

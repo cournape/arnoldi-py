@@ -205,6 +205,21 @@ class TestArnoldiDecompositionFunction:
         assert_invariants(A, Vm, Hm, n_iter)
 
 
+class TestArnoldiDecompositionDtypes:
+    """ A gives the dtype of the computation: V and H must have it. """
+
+    def test_unsupported_dtype(self):
+        ## Given
+        n = m = 4
+        A = np.eye(n, dtype=object)
+        V = np.zeros((n, m+1))
+        H = np.zeros((m+1, m))
+
+        ## When/Then
+        with pytest.raises(ValueError, match="Unsupported dtype"):
+            arnoldi_decompose(A, V, H)
+
+
 def _astype(inputs, dtype):
     """ arnoldi_inputs, rounded to the working precision dtype. """
     problem, v0, m = inputs
@@ -353,10 +368,10 @@ class TestEigenValues:
         # Eigenvalue Problems, 2nd edition.
 
         ## Given
-        A = mark(10)
+        dtype = np.complex128
+        A = mark(10).astype(dtype)
         n = A.shape[0]
         k = 2
-        dtype = np.complex128
 
         ## When
         V, H = _arnoldi_arrays(rand_normalized_vector(n, dtype), m)
@@ -379,7 +394,7 @@ class TestRitzDecomposition:
 
         V, H = _arnoldi_arrays(rand_normalized_vector(n, dtype), m)
 
-        V, H, _ = arnoldi_decompose(A, V, H)
+        V, H, _ = arnoldi_decompose(A.astype(dtype), V, H)
         return RitzDecomposition.from_v_and_h(V, H, k, sort_function=sort_function)
 
     @pytest.mark.parametrize(
@@ -430,12 +445,12 @@ class TestRitzDecomposition:
     def test_max_dim(self):
         # Ensure max_dim is correctly implemented in RitzDecomposition
         ## Given
-        A = mark(10)
+        dtype = np.complex128
+        A = mark(10).astype(dtype)
         n = A.shape[0]
         m = 20
         k = 2
         max_dim = m - 5
-        dtype = np.complex128
 
         ## When
         V, H = _arnoldi_arrays(rand_normalized_vector(n, dtype), m)
