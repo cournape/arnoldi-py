@@ -9,11 +9,30 @@ from .common import random_unitary_matrix
 
 norm = np.linalg.norm
 
+# Complex only for now: real arithmetic is not supported yet
+DTYPES = [np.complex64, np.complex128]
 
+
+def _assert_partial_schur(A, Q, T):
+    """ Q, T are a partial Schur decomposition of A, in the precision of A.
+
+    The tolerance is partial_schur's default stopping criterion, sqrt(eps),
+    relative to the norm of A.
+    """
+    assert Q.dtype == A.dtype
+    assert T.dtype == A.dtype
+    residuals = norm(A @ Q - Q @ T, axis=1)
+    A_dense = A.toarray() if sp.sparse.issparse(A) else A
+    tol = np.sqrt(np.finfo(A.dtype).eps) * norm(A_dense, 2)
+    np.testing.assert_allclose(residuals, 0, atol=tol)
+    return tol
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
 class TestPartialSchur:
-    def test_mark10(self):
+    def test_mark10(self, dtype):
         ## Given
-        A = mark(10)
+        A = mark(10).astype(dtype)
         m = 5
         k = 3
         max_restarts = 1000
@@ -24,10 +43,9 @@ class TestPartialSchur:
         )
 
         ## Then
-        residuals = norm(A @ Q - Q @ T, axis=1)
-        np.testing.assert_allclose(residuals, 0, rtol=1e-4, atol=1e-08)
+        _assert_partial_schur(A, Q, T)
 
-    def test_simple_diagonal(self):
+    def test_simple_diagonal(self, dtype):
         # Test a simple orthonormally projected diagonal matrix
 
         ## Given
@@ -35,7 +53,7 @@ class TestPartialSchur:
         n = D.shape[0]
         M = np.random.randn(n, n)
         Q, _ = np.linalg.qr(M)
-        A = Q.T @ D @ Q
+        A = (Q.T @ D @ Q).astype(dtype)
 
         k = 3
         m = n - 1
@@ -47,13 +65,12 @@ class TestPartialSchur:
         )
 
         ## Then
-        residuals = norm(A @ Q - Q @ T, axis=1)
-        np.testing.assert_allclose(residuals, 0, rtol=1e-4, atol=1e-08)
+        _assert_partial_schur(A, Q, T)
 
 
-    def test_v0(self):
+    def test_v0(self, dtype):
         ## Given
-        A = random_unitary_matrix(50, rng=0)
+        A = random_unitary_matrix(50, rng=0).astype(dtype)
         k = 3
         m = 12
         # Not normalized: partial_schur normalizes it
@@ -65,8 +82,7 @@ class TestPartialSchur:
         Q2, T2, _ = partial_schur(A, k, max_dim=m, v0=v0)
 
         ## Then
-        residuals = norm(A @ Q1 - Q1 @ T1, axis=1)
-        np.testing.assert_allclose(residuals, 0, atol=1e-8)
+        _assert_partial_schur(A, Q1, T1)
         # The start vector alone determines the result, the random generator
         # is not used
         np.testing.assert_array_equal(Q1, Q2)
@@ -74,9 +90,9 @@ class TestPartialSchur:
         # The caller's array is not modified
         np.testing.assert_array_equal(v0, v0_copy)
 
-    def test_matvec_count(self):
+    def test_matvec_count(self, dtype):
         ## Given
-        A = random_unitary_matrix(50, rng=0)
+        A = random_unitary_matrix(50, rng=0).astype(dtype)
         k = 3
         m = 12
 
@@ -101,12 +117,12 @@ class TestPartialSchur:
         assert np.all(history.restarts <= history.total_restarts)
         assert np.all(history.matvecs <= history.total_matvecs)
 
-    def test_v0_unwanted_eigenvector(self):
+    def test_v0_unwanted_eigenvector(self, dtype):
         ## Given
         # v0 is an eigenvector: the Krylov space is invariant from the first
         # step (happy breakdown), and holds none of the wanted eigenvalues
         n = 50
-        A = np.diag(np.arange(1.0, n + 1))
+        A = np.diag(np.arange(1.0, n + 1)).astype(dtype)
         v0 = np.zeros(n)
         v0[0] = 1
 
@@ -114,16 +130,14 @@ class TestPartialSchur:
         Q, T, _ = partial_schur(A, 3, max_dim=12, v0=v0)
 
         ## Then
-        residuals = norm(A @ Q - Q @ T, axis=1)
-        tol = np.sqrt(np.finfo(A.dtype).eps) * norm(A, 2)
-        np.testing.assert_allclose(residuals, 0, atol=tol)
+        tol = _assert_partial_schur(A, Q, T)
         np.testing.assert_allclose(np.diag(T), [50, 49, 48], atol=tol)
 
-    def test_v0_invariant_subspace(self):
+    def test_v0_invariant_subspace(self, dtype):
         ## Given
         # v0 is in a 2-dimensional invariant subspace, smaller than max_dim
         n = 50
-        A = np.diag(np.arange(1.0, n + 1))
+        A = np.diag(np.arange(1.0, n + 1)).astype(dtype)
         v0 = np.zeros(n)
         v0[:2] = 1
 
@@ -131,9 +145,7 @@ class TestPartialSchur:
         Q, T, _ = partial_schur(A, 4, max_dim=6, which="LR", v0=v0)
 
         ## Then
-        residuals = norm(A @ Q - Q @ T, axis=1)
-        tol = np.sqrt(np.finfo(A.dtype).eps) * norm(A, 2)
-        np.testing.assert_allclose(residuals, 0, atol=tol)
+        tol = _assert_partial_schur(A, Q, T)
         np.testing.assert_allclose(np.diag(T), [50, 49, 48, 47], atol=tol)
 
 
@@ -174,6 +186,7 @@ class TestRepeatedEigenvalues:
         assert n_copies == multiplicity
 
 
+@pytest.mark.parametrize("dtype", DTYPES)
 class TestWhichMode:
     """ Check that each which mode finds the wanted eigenvalues, in order. """
 
@@ -186,32 +199,28 @@ class TestWhichMode:
         Q, T, _ = partial_schur(A, k, max_dim=m, which=which, max_restarts=1000)
 
         ## Then
-        # partial_schur's stopping criterion is relative: scale the residual
-        # tolerance by the norm of A
-        residuals = norm(A @ Q - Q @ T, axis=1)
-        tol = np.sqrt(np.finfo(A.dtype).eps) * norm(A, 2)
-        np.testing.assert_allclose(residuals, 0, atol=tol)
+        tol = _assert_partial_schur(A, Q, T)
 
         # A is normal, so each Ritz value is within the residual norm of an
         # eigenvalue
         np.testing.assert_allclose(np.diag(T), expected, atol=tol)
 
     @pytest.mark.parametrize("which", ["LM", "LR", "LI", "SM", "SR", "SI"])
-    def test_random_unitary(self, which):
+    def test_random_unitary(self, dtype, which):
         # Complex, generic spectrum: every mode has a well-defined wanted set.
         # The shift moves the spectrum away from 0, so that the smallest
         # magnitude eigenvalues are on its exterior: Krylov methods without
         # shift-invert misconverge on interior eigenvalues.
         A = random_unitary_matrix(50, rng=0) + 3 * np.eye(50)
 
-        self._check_partial_schur(A, k=4, m=12, which=which)
+        self._check_partial_schur(A.astype(dtype), k=4, m=12, which=which)
 
     # LI and SI are left out: with a real spectrum, every eigenvalue ties on
     # the imaginary part, so the wanted set is not defined
     @pytest.mark.parametrize("which", ["LM", "LR", "SM", "SR"])
-    def test_diagonal(self, which):
+    def test_diagonal(self, dtype, which):
         # Real spectrum 1..n: the smallest magnitude eigenvalues are on its
         # exterior, so SM converges without a shift
-        A = np.diag(np.arange(1.0, 201.0))
+        A = np.diag(np.arange(1.0, 201.0)).astype(dtype)
 
         self._check_partial_schur(A, k=3, m=20, which=which)
