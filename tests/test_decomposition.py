@@ -6,16 +6,12 @@ from arnoldi._decomposition import RitzDecomposition, arnoldi_decompose
 from arnoldi._matrices import laplace, mark
 from arnoldi._utils import rand_normalized_vector
 
-from .common import MAX_RETRIES_SHORT
-
-# (rtol, atol) per dtype for checking the Arnoldi invariants. The atol is also
-# used as the invariant (breakdown) tolerance of the decomposition.
-TOLERANCES = {
-    np.dtype(np.float64): (1e-4, 1e-8),
-    np.dtype(np.complex128): (1e-4, 1e-8),
-    np.dtype(np.float32): (1e-3, 1e-5),
-    np.dtype(np.complex64): (1e-3, 1e-5),
-}
+from .common import (
+    MAX_RETRIES_SHORT,
+    assert_invariants,
+    basis_vector,
+    tolerances,
+)
 
 DTYPES = [
     np.complex128,
@@ -42,55 +38,6 @@ def sort_by_criteria(x):
 
 def inject_noise(A):
     A[:] = np.random.randn(*A.shape)
-
-
-def basis_vector(n, k, dtype=np.int64):
-    """Create the basis vector e_k in R^n, aka e_k is (n,), and with e_k[k-1] =
-    1
-    """
-    ret = np.zeros(n, dtype=dtype)
-    ret[k - 1] = 1
-    return ret
-
-
-def tolerances(dtype):
-    return TOLERANCES[np.dtype(dtype)]
-
-
-def assert_invariants(A, V, H, m):
-    """Raise an assertion error if Arnoldi decomposition invariants are not
-    respected.
-
-    The key Arnoldi invariant are
-    1. V should be orthonormal
-    2. A * V_m ~ V_m * H_m + h_{m+1,m} v_{m+1}
-    3. V_m` * A * V_m ~ H_m, with H_m Hessenberg matrix
-
-    Reference
-    ---------
-    See eqs. 6.8 and 6.9 of Numerical Methods for Large Eigenvalue
-    Problems, 2nd edition.
-    """
-    rtol, atol = tolerances(V.dtype)
-    e_m = basis_vector(m, m, V.dtype)
-
-    V_m = V[:, :m]
-    H_m = H[:m, :m]
-
-    # the arnoldi basis V is orthonormal
-    np.testing.assert_allclose(
-        V_m.conj().T @ V_m, np.eye(m), rtol=rtol, atol=atol
-    )
-
-    # the arnoldi decomposition invariants are respected
-    np.testing.assert_allclose(
-        A @ V_m,
-        V_m @ H_m + H[-1, -1] * np.outer(V[:, -1], e_m),
-        rtol=rtol,
-        atol=atol,
-    )
-
-    np.testing.assert_allclose(V_m.conj().T @ A @ V_m, H_m, rtol=rtol, atol=atol)
 
 
 class TestArnoldiDecompositionFunction:
