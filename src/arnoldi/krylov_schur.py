@@ -9,7 +9,7 @@ from .utils import Which, ordered_schur, rand_normalized_vector
 
 def partial_schur(
     A, nev, *, max_dim=None, stopping_criterion=None, max_restarts=100,
-    which="LM", p=None, orthonormalize=None, callback=None,
+    which="LM", p=None, orthonormalize=None, callback=None, v0=None,
 ):
     """ Compute a partial Schur decompositiokn using the Krylov-Schur algorithm
 
@@ -24,6 +24,9 @@ def partial_schur(
         ("LM", "LR" or "LI"), or a custom sort function taking an array of
         eigenvalues and returning their indices from most to least wanted.
         Defaults to "LM" (largest magnitude).
+    v0 : ndarray of shape (n,), optional
+        Starting vector of the Krylov space. It does not need to be
+        normalized. Defaults to a random vector.
     """
     if stopping_criterion is None:
         tol = np.sqrt(np.finfo(A.dtype).eps)
@@ -63,7 +66,17 @@ def partial_schur(
     V = np.zeros((n, max_dim+1), dtype=dtype, order="F")
     H = np.zeros((max_dim+1, max_dim), dtype=dtype)
 
-    v0 = rand_normalized_vector(n, dtype)
+    if v0 is None:
+        v0 = rand_normalized_vector(n, dtype)
+    else:
+        # Copy, so that normalizing never modifies the caller's array
+        v0 = np.array(v0, dtype=dtype, copy=True)
+        if v0.shape != (n,):
+            raise ValueError(f"v0 must have shape ({n},), got {v0.shape}")
+        v0_norm = np.linalg.norm(v0)
+        if v0_norm == 0:
+            raise ValueError("v0 must be nonzero")
+        v0 /= v0_norm
     V[:, 0] = v0
 
     history = History.from_k(nev)
