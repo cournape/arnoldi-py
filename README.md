@@ -15,59 +15,32 @@ uv sync
 
 ## Example of usage
 
-``` python
+```python
 import numpy as np
-
+import scipy.sparse as sp
 from scipy.sparse.linalg import eigs
 
-from arnoldi.krylov_schur import partial_schur
-from arnoldi.matrices import mark
-from arnoldi.utils import arg_largest_real
+from arnoldi import partial_schur
 
-
-# Markov walk matrix
-A = mark(50)
-
-TOL = 1e-8
-MAX_RESTARTS = 1_000
-MAX_DIMS = 20
+# Random sparse, non-symmetric matrix
+A = sp.random_array((1_000, 1_000), density=0.01, rng=0, format="csr")
 K = 5
-WHICH = "LR"
-SORT_FUNCTION = arg_largest_real
 
-Q, T, history = partial_schur(
-    A,
-    K,
-    max_dim=MAX_DIMS,
-    stopping_criterion=TOL,
-    sort_function=SORT_FUNCTION,
-    max_restarts=MAX_RESTARTS,
-)
-# Convert Schur transform into eigenpairs
+# Partial Schur form A Q = Q T, for the K eigenvalues of largest real part
+Q, T, history = partial_schur(A, K, max_dim=20, which="LR")
+print(f"Converged in {history.total_matvecs} matvecs")
+
+# Convert the Schur form into eigenpairs
 vals, S = np.linalg.eig(T)
 vecs = Q @ S
-
-print("========== true residuals, our implementation =============")
-for k in range(K):
-    val, vec = vals[k], vecs[:, k]
+for val, vec in zip(vals, vecs.T):
     residual = np.linalg.norm(A @ vec - val * vec)
-    norm_residual = residual / np.abs(val)
-    print(
-        f"Residual {k}, value is {np.real(val):.7}, res is {residual:.3e}, norm res is {norm_residual:.3e}"
-    )
+    print(f"eigenvalue {val:.6f}, residual {residual:.2e}")
 
-# Compare to ARPACK
-vals, vecs = eigs(A, K, ncv=MAX_DIMS, maxiter=MAX_RESTARTS, which=WHICH,
-                  tol=TOL)
-
-print("========== true residuals, ARPACK (scipy) implementation =============")
-for k in range(K):
-    val, vec = vals[k], vecs[:, k]
-    residual = np.linalg.norm(A @ vec - val * vec)
-    norm_residual = residual / np.abs(val)
-    print(
-        f"Residual {k}, value is {np.real(val):.7}, res is {residual:.3e}, norm res is {norm_residual:.3e}"
-    )
+# Same eigenvalues as ARPACK (scipy.sparse.linalg.eigs), up to the order
+arpack_vals = eigs(A, K, ncv=20, which="LR", return_eigenvectors=False)
+distances = np.abs(vals[:, None] - arpack_vals[None, :]).min(axis=1)
+assert distances.max() < 1e-6, distances
 ```
 
 It is not recommended for real use yet. I expect the API to change, especially
@@ -90,13 +63,12 @@ ARPACK-NG is a fortran library for sparse eigen solvers. It has the following is
 
 ## AI policy
 
-AI tools such as Claude are extensively used for code review, literature review
-and understanding alternative, license-compatible implementations.
-
-However, as the code is a candidate to be incorporated into SciPy codebase, the
-code itself is not generated using AI, and all the code has been manually
-written from the literature. Exceptions are trivial scripts in the scripts/ directory. Files AI-generated
-will contain a header mentioning this.
+This project follows the [SciPy AI
+policy](https://docs.scipy.org/doc/scipy/dev/conduct/ai_policy.html), as it is a
+candidate to be incorporated into the SciPy codebase. AI tools such as Claude
+are used for code review, literature review, understanding alternative,
+license-compatible implementations, and writing code. All the code is reviewed
+by a human, who remains responsible for it.
 
 ## TODO
 
@@ -125,7 +97,7 @@ For a first 1.0 release:
 - [ ] Simple to add
   - [ ] LinearOperator support -> enable SHIFT/Inverse mode (S* and sigma
   support)
-  - [ ] handle happy breakdown in Krylov-Schur
+  - [x] handle happy breakdown in Krylov-Schur
   - [ ] Customizable convergence support + 2 implementations (currnet + mix
   relative/absolute ala ArnoldiMethod)
   - [ ] Single precision ?
