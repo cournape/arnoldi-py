@@ -21,11 +21,7 @@ DTYPES = [
     np.complex64,
 ]
 
-ALL_DTYPES = [
-    *DTYPES,
-    np.float64,
-    np.float32,
-]
+ALL_DTYPES = [*DTYPES, np.float64, np.float32]
 
 norm = np.linalg.norm
 
@@ -36,6 +32,13 @@ def sort_by_criteria(x):
 
 def inject_noise(A):
     A[:] = np.random.randn(*A.shape)
+
+
+def _as_dtype(x, dtype):
+    """ x in dtype, x being real for real dtypes, e.g. a real eigenvector
+    computed in complex arithmetic.
+    """
+    return (x.real if np.dtype(dtype).kind == "f" else x).astype(dtype)
 
 
 def _arnoldi_arrays(v0, m):
@@ -115,7 +118,7 @@ class TestArnoldiDecompositionFunction:
 
         # the Arnoldi decomposition is initialized with an eigenvector
         _, r_vecs = sp.linalg.eigs(A)
-        V, H = _arnoldi_arrays(r_vecs[:, 0].astype(dtype), m)
+        V, H = _arnoldi_arrays(_as_dtype(r_vecs[:, 0], dtype), m)
 
         ## When
         Vm, Hm, n_iter = arnoldi_decompose(A, V, H)
@@ -169,7 +172,7 @@ class TestArnoldiDecompositionFunction:
         assert_invariants(A, Vm, Hm, n_iter)
 
     @pytest.mark.parametrize("scale", [1e-9, 1e9])
-    @pytest.mark.parametrize("dtype", DTYPES)
+    @pytest.mark.parametrize("dtype", ALL_DTYPES)
     def test_breakdown_is_scale_invariant(self, dtype, scale):
         # The breakdown test only compares norms before and after each
         # Gram-Schmidt pass, so that the scale of A does not matter: no
@@ -198,7 +201,7 @@ class TestArnoldiDecompositionFunction:
         assert H[n_iter_eigenvector, n_iter_eigenvector - 1] == 0
         assert_invariants(A, V, H, n_iter_eigenvector)
 
-    @pytest.mark.parametrize("dtype", DTYPES)
+    @pytest.mark.parametrize("dtype", ALL_DTYPES)
     def test_restart_on_breakdown_whole_space(self, dtype):
         ## Given
         n = 5

@@ -20,7 +20,7 @@ M_SQRT1_2 = np.sqrt(0.5)
 
 _BLAS_FUNCS = {
     np.dtype(dtype): get_blas_funcs(("nrm2", "gemv"), dtype=dtype)
-    for dtype in (np.complex64, np.complex128)
+    for dtype in (np.float32, np.float64, np.complex64, np.complex128)
 }
 
 

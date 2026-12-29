@@ -17,22 +17,32 @@ ORTHONORMALIZERS = [dgks_mgs, dgks_gs, double_gs, dgks_gs_numpy]
 TOLERANCES = {
     np.dtype(np.complex128): (1e-10, 1e-12),
     np.dtype(np.complex64): (1e-4, 1e-5),
+    np.dtype(np.float64): (1e-10, 1e-12),
+    np.dtype(np.float32): (1e-4, 1e-5),
 }
 
 DTYPES = [
     np.complex128,
     np.complex64,
+    np.float64,
+    np.float32,
 ]
 
 
+def _random(shape, dtype, rng):
+    x = rng.standard_normal(shape)
+    if np.dtype(dtype).kind == "c":
+        x = x + 1j * rng.standard_normal(shape)
+    return x.astype(dtype)
+
+
 def random_basis(n, j, dtype, rng):
-    Z = rng.standard_normal((n, j)) + 1j * rng.standard_normal((n, j))
-    Q, _ = np.linalg.qr(Z)
-    return np.asfortranarray(Q.astype(dtype))
+    Q, _ = np.linalg.qr(_random((n, j), dtype, rng))
+    return np.asfortranarray(Q)
 
 
 def random_vector(n, dtype, rng):
-    return (rng.standard_normal(n) + 1j * rng.standard_normal(n)).astype(dtype)
+    return _random(n, dtype, rng)
 
 
 @pytest.mark.parametrize("orthonormalize", ORTHONORMALIZERS)

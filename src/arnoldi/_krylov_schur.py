@@ -4,7 +4,13 @@ from ._callbacks import Callback
 from ._decomposition import arnoldi_decompose
 from ._explicit_restarts import History
 from ._ortho import DEFAULT_ORTHONORMALIZER
-from ._utils import Which, ordered_schur, rand_normalized_vector, to_complex
+from ._utils import (
+    Which,
+    _schur_eigvals,
+    ordered_schur,
+    rand_normalized_vector,
+    working_dtype,
+)
 
 
 def partial_schur(
@@ -19,7 +25,8 @@ def partial_schur(
         square matrix to be decomposed. Its dtype gives the precision, single
         or double, of the computation.
     nev : int
-        Number of requested eigen pairs, with 1 <= nev < n
+        Number of requested eigen pairs, with 1 <= nev < n. For real A, nev + 1
+        are returned when nev would split a complex conjugate pair.
     max_dim : int, optional
         Maximum dimension of the Krylov space, with nev < max_dim <= n.
         Defaults to min(max(2 * nev + 1, 20), n).
@@ -27,21 +34,24 @@ def partial_schur(
         Which eigenvalues to compute: a Which member or its string value
         ("LM", "LR" or "LI"), or a custom sort function taking an array of
         eigenvalues and returning their indices from most to least wanted.
-        Defaults to "LM" (largest magnitude).
+        Defaults to "LM" (largest magnitude). For real A, "LI" and "SI" are on
+        the magnitude of the imaginary part, as ARPACK.
     v0 : ndarray of shape (n,), optional
         Starting vector of the Krylov space. It does not need to be
         normalized. Defaults to a random vector.
     """
-    # Real arithmetic is not supported yet
-    A = to_complex(A)
-    dtype = A.dtype
+    dtype = working_dtype(A.dtype)
+    is_real = dtype.kind == "f"
 
     if stopping_criterion is None:
         tol = np.sqrt(np.finfo(dtype).eps)
     else:
         tol = stopping_criterion
 
-    sort_function = which if callable(which) else Which(which).sort_function
+    if callable(which):
+        sort_function = which
+    else:
+        sort_function = Which(which).sort_function_for(dtype)
 
     if orthonormalize is None:
         orthonormalize = DEFAULT_ORTHONORMALIZER
@@ -78,6 +88,9 @@ def partial_schur(
     else:
         use_dynamic_p = False
         assert nev <= p < max_dim
+    # p is adjusted at each restart, e.g. to keep a conjugate pair: fixed_p
+    # keeps the requested value, so that adjustments do not accumulate
+    fixed_p = p
 
     # Using order=F significantly speeds up the cases where orthonormalization
     # is a bottleneck. Observed 3x performance increase in some cases
@@ -87,6 +100,8 @@ def partial_schur(
     if v0 is None:
         v0 = rand_normalized_vector(n, dtype)
     else:
+        if is_real and np.iscomplexobj(v0):
+            raise ValueError("v0 must be real for real A")
         # Copy, so that normalizing never modifies the caller's array
         v0 = np.array(v0, dtype=dtype, copy=True)
         if v0.shape != (n,):
@@ -119,14 +134,31 @@ def partial_schur(
         V_active = V_a[:, :m]
         H_active = H_a[:m, :m]
 
-        T, Q = ordered_schur(H_active, output="complex", sort_function=sort_function)
+        T, Q = ordered_schur(
+            H_active, output="real" if is_real else "complex",
+            sort_function=sort_function,
+        )
+        # In real arithmetic, T is quasi triangular: a nonzero subdiagonal
+        # entry is a 2x2 block, i.e. a complex conjugate pair, which cannot be
+        # split. starts_pair[k]: a pair starts at column k
+        starts_pair = np.zeros(m + 1, dtype=bool)
+        if is_real:
+            starts_pair[:m-1] = np.diag(T, -1) != 0
+        # As ARPACK, nev is increased by 1 when it would split a pair
+        nev_a = nev + 1 if starts_pair[nev - 1] else nev
 
         ## Check convergence
         beta_m, q_m = H_a[-1, -1], Q[m-1, :]
-        ritz_values = np.diag(T)
+        ritz_values = _schur_eigvals(T)
         approximate_convergence = callback.on_convergence_check(
             restart, A, ritz_values, beta_m, q_m
         )
+        if is_real:
+            # A pair converges as a whole: both members get the norm of their
+            # errors, as ARPACK's Ritz estimates of pairs
+            approximate_convergence = _pair_errors(
+                approximate_convergence, starts_pair
+            )
 
         for k in range(nev):
             # restarts[k] == 0: k has not converged before
@@ -135,15 +167,23 @@ def partial_schur(
                 history.restarts[k] = restart + 1
 
         n_converged = 0
-        for k in range(nev):
+        for k in range(nev_a):
             if approximate_convergence[k] > tol:
                 break
             n_converged += 1
+        has_converged = n_converged >= nev_a
 
         if use_dynamic_p:
             p = n_converged + max(1, int(np.floor((max_dim - n_converged) * keep)))
+        else:
+            p = fixed_p
         # assert to shut up the type checker
         assert p is not None
+        if has_converged:
+            p = max(p, nev_a)
+        elif starts_pair[p - 1]:
+            # Keep the pair, unless that leaves no room to extend the basis
+            p = p + 1 if p + 1 < max_dim else p - 1
 
         ## Truncation
         Qp = Q[:, :p]
@@ -167,7 +207,6 @@ def partial_schur(
         callback.on_restart_end(
             restart, n_converged, ritz_values, approximate_convergence
         )
-        has_converged = n_converged >= nev
         if has_converged:
             break
 
@@ -178,8 +217,18 @@ def partial_schur(
 
     if not has_converged:
         raise ValueError("Has not converged !")
-    schur_vecs = V[:, :nev]
-    schur_mat = H[:nev, :nev]
+    schur_vecs = V[:, :nev_a]
+    schur_mat = H[:nev_a, :nev_a]
 
     # Note: returns same order as schur
     return schur_vecs, schur_mat, history
+
+
+def _pair_errors(errors, starts_pair):
+    """ errors, with both members of each pair set to the norm of the pair's
+    errors.
+    """
+    errors = np.array(errors, dtype=float)
+    for k in np.flatnonzero(starts_pair[:len(errors) - 1]):
+        errors[k] = errors[k + 1] = np.hypot(errors[k], errors[k + 1])
+    return errors
