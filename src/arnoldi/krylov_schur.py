@@ -18,7 +18,10 @@ def partial_schur(
     A : ndarray of shape (n, n)
         square matrix to be decomposed
     nev : int
-        Number of requested eigen pairs
+        Number of requested eigen pairs, with 1 <= nev < n
+    max_dim : int, optional
+        Maximum dimension of the Krylov space, with nev < max_dim <= n.
+        Defaults to min(max(2 * nev + 1, 20), n).
     which : Which, str or callable
         Which eigenvalues to compute: a Which member or its string value
         ("LM", "LR" or "LI"), or a custom sort function taking an array of
@@ -40,11 +43,23 @@ def partial_schur(
 
     assert max_restarts > 0
 
+    if A.ndim != 2 or A.shape[0] != A.shape[1]:
+        raise ValueError(f"A must be a square matrix, got shape {A.shape}")
     n = A.shape[0]
-    assert A.shape[1] == n
+
+    if not 1 <= nev < n:
+        raise ValueError(f"nev must satisfy 1 <= nev < n = {n}, got {nev}")
 
     if max_dim is None:
         max_dim = min(max(2 * nev + 1, 20), n)
+    else:
+        # max_dim > nev: the Krylov space needs room beyond the wanted Ritz
+        # pairs to restart. max_dim <= n: the space cannot be bigger than C^n.
+        if not nev < max_dim <= n:
+            raise ValueError(
+                f"max_dim must satisfy nev = {nev} < max_dim <= n = {n}, "
+                f"got {max_dim}"
+            )
 
     if callback is None:
         callback = Callback()
