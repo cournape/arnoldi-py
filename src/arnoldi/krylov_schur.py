@@ -104,17 +104,14 @@ def partial_schur(
         callback.on_arnoldi_start(restart, A, V, H, start_dim, max_dim)
         V_a, H_a, m = arnoldi_decompose(
             A, V, H, max_dim=max_dim, start_dim=start_dim, invariant_tol=tol,
-            orthonormalize=orthonormalize
+            orthonormalize=orthonormalize, restart_on_breakdown=True,
         )
         # One matvec per new basis vector, for columns start_dim..m-1
         matvecs += m - start_dim
         callback.on_arnoldi_end(restart, A, V, H, m)
 
-        if m != max_dim:
-            happy_breakdown = True
-            raise ValueError("Happy breakdown not supported yet")
-        else:
-            happy_breakdown = False
+        # On breakdown, arnoldi_decompose extends the basis to max_dim
+        assert m == max_dim
 
         V_active = V_a[:, :m]
         H_active = H_a[:m, :m]
@@ -167,7 +164,7 @@ def partial_schur(
         callback.on_restart_end(
             restart, n_converged, ritz_values, approximate_convergence
         )
-        has_converged = happy_breakdown or n_converged >= nev
+        has_converged = n_converged >= nev
         if has_converged:
             break
 

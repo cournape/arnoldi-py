@@ -102,6 +102,42 @@ class TestPartialSchur:
         assert np.all(history.restarts <= history.total_restarts)
         assert np.all(history.matvecs <= history.total_matvecs)
 
+    def test_v0_unwanted_eigenvector(self):
+        ## Given
+        # v0 is an eigenvector: the Krylov space is invariant from the first
+        # step (happy breakdown), and holds none of the wanted eigenvalues
+        n = 50
+        A = np.diag(np.arange(1.0, n + 1))
+        v0 = np.zeros(n)
+        v0[0] = 1
+
+        ## When
+        Q, T, _ = partial_schur(A, 3, max_dim=12, v0=v0)
+
+        ## Then
+        residuals = norm(A @ Q - Q @ T, axis=1)
+        tol = np.sqrt(np.finfo(A.dtype).eps) * norm(A, 2)
+        np.testing.assert_allclose(residuals, 0, atol=tol)
+        np.testing.assert_allclose(np.diag(T), [50, 49, 48], atol=tol)
+
+    def test_v0_invariant_subspace(self):
+        ## Given
+        # v0 is in a 2-dimensional invariant subspace, smaller than max_dim
+        n = 50
+        A = np.diag(np.arange(1.0, n + 1))
+        v0 = np.zeros(n)
+        v0[:2] = 1
+
+        ## When
+        Q, T, _ = partial_schur(A, 4, max_dim=6, which="LR", v0=v0)
+
+        ## Then
+        residuals = norm(A @ Q - Q @ T, axis=1)
+        tol = np.sqrt(np.finfo(A.dtype).eps) * norm(A, 2)
+        np.testing.assert_allclose(residuals, 0, atol=tol)
+        np.testing.assert_allclose(np.diag(T), [50, 49, 48, 47], atol=tol)
+
+
 class TestWhichMode:
     """ Check that each which mode finds the wanted eigenvalues, in order. """
 
