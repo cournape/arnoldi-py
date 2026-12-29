@@ -30,7 +30,7 @@ def run_partial_schur(A, nev, nvc, which):
         max_dim=nvc,
         stopping_criterion=TOL,
         max_restarts=MAX_RESTARTS,
-        sort_function=WHICH_TO_SORT[which],
+        which=which,
     )
     elapsed = time.perf_counter() - t0
 

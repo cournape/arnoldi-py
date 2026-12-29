@@ -1,3 +1,5 @@
+import enum
+
 import numpy as np
 from scipy.linalg import schur
 from scipy.linalg.lapack import ctrexc, dtrexc, strexc, ztrexc
@@ -12,16 +14,61 @@ def rand_normalized_vector(n, dtype=np.float64):
     return v
 
 
+# The sort functions use a stable argsort, so that ties keep their original
+# order. This makes tie-breaking deterministic (e.g. which Ritz value
+# ordered_schur moves first), and makes sort_function(x) return
+# arange(len(x)) when x is already ordered, even with tied keys.
 def arg_largest_magnitude(x):
-    return np.argsort(-np.abs(x))
+    return np.argsort(-np.abs(x), kind="stable")
 
 
 def arg_largest_real(x):
-    return np.argsort(-np.real(x))
+    return np.argsort(-np.real(x), kind="stable")
 
 
 def arg_largest_imag(x):
-    return np.argsort(-np.imag(x))
+    return np.argsort(-np.imag(x), kind="stable")
+
+
+def arg_smallest_magnitude(x):
+    return np.argsort(np.abs(x), kind="stable")
+
+
+def arg_smallest_real(x):
+    return np.argsort(np.real(x), kind="stable")
+
+
+def arg_smallest_imag(x):
+    return np.argsort(np.imag(x), kind="stable")
+
+
+class Which(enum.Enum):
+    """ Which eigenvalues to compute, using ARPACK/scipy naming.
+
+    Which("LM") gives Which.LARGEST_MAGNITUDE, and `sort_function` gives the
+    function that returns the indices of its argument, ordered from most to
+    least wanted.
+    """
+    LARGEST_MAGNITUDE = "LM"
+    LARGEST_REAL = "LR"
+    LARGEST_IMAG = "LI"
+    SMALLEST_MAGNITUDE = "SM"
+    SMALLEST_REAL = "SR"
+    SMALLEST_IMAG = "SI"
+
+    @property
+    def sort_function(self):
+        return _WHICH_TO_SORT_FUNCTION[self]
+
+
+_WHICH_TO_SORT_FUNCTION = {
+    Which.LARGEST_MAGNITUDE: arg_largest_magnitude,
+    Which.LARGEST_REAL: arg_largest_real,
+    Which.LARGEST_IMAG: arg_largest_imag,
+    Which.SMALLEST_MAGNITUDE: arg_smallest_magnitude,
+    Which.SMALLEST_REAL: arg_smallest_real,
+    Which.SMALLEST_IMAG: arg_smallest_imag,
+}
 
 
 _TREXC_FUNCTION = {
