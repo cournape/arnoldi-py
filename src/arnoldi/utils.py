@@ -30,6 +30,18 @@ def arg_largest_imag(x):
     return np.argsort(-np.imag(x), kind="stable")
 
 
+def arg_smallest_magnitude(x):
+    return np.argsort(np.abs(x), kind="stable")
+
+
+def arg_smallest_real(x):
+    return np.argsort(np.real(x), kind="stable")
+
+
+def arg_smallest_imag(x):
+    return np.argsort(np.imag(x), kind="stable")
+
+
 class Which(enum.Enum):
     """ Which eigenvalues to compute, using ARPACK/scipy naming.
 
@@ -40,6 +52,9 @@ class Which(enum.Enum):
     LARGEST_MAGNITUDE = "LM"
     LARGEST_REAL = "LR"
     LARGEST_IMAG = "LI"
+    SMALLEST_MAGNITUDE = "SM"
+    SMALLEST_REAL = "SR"
+    SMALLEST_IMAG = "SI"
 
     @property
     def sort_function(self):
@@ -50,6 +65,9 @@ _WHICH_TO_SORT_FUNCTION = {
     Which.LARGEST_MAGNITUDE: arg_largest_magnitude,
     Which.LARGEST_REAL: arg_largest_real,
     Which.LARGEST_IMAG: arg_largest_imag,
+    Which.SMALLEST_MAGNITUDE: arg_smallest_magnitude,
+    Which.SMALLEST_REAL: arg_smallest_real,
+    Which.SMALLEST_IMAG: arg_smallest_imag,
 }
 
 
