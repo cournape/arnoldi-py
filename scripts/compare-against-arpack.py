@@ -19,8 +19,12 @@ from utils import (
     assert_allclose_conjugate,
     find_best_matching,
     load_suitesparse_mat,
+    optional_int,
     print_residuals,
 )
+
+# Default of --p: nev + 7, distinct from --p None (dynamic p)
+_DEFAULT_P = object()
 
 
 def grcar_matrix(n, k=3):
@@ -77,7 +81,8 @@ def main():
         help="Maximum number of restarts (default: 10000)",
     )
     parser.add_argument(
-        "--p", type=int, default=None, help="P value in Krylov-Schur (default: k+7)"
+        "--p", type=optional_int, default=_DEFAULT_P,
+        help="P value in Krylov-Schur, None for dynamic p (default: nev+7)"
     )
     parser.add_argument(
         "--which",
@@ -85,6 +90,17 @@ def main():
         default="LM",
         help="Which eigenvalues to target: LM (largest magnitude) "
         "or LR (largest real part). Default: LM",
+    )
+    parser.add_argument(
+        "--complex",
+        action="store_true",
+        help="Use complex arithmetic for a real matrix (default: real "
+        "arithmetic for a real matrix, complex for a complex one)",
+    )
+    parser.add_argument(
+        "--seed", type=int, default=0,
+        help="Seed of the starting vector, the same for both solvers "
+        "(default: 0)",
     )
     args = parser.parse_args()
 
@@ -95,16 +111,19 @@ def main():
     sort_function = WHICH_TO_SORT[which]
     p = args.p
 
-    if p is None:
+    if p is _DEFAULT_P:
         p = nev + 7
 
     # Load and prepare the matrix
     A_raw = load_suitesparse_mat(args.mat_file)
     n = A_raw.shape[0]
     nnz = A_raw.nnz
-    # Convert to complex128 for a fair comparison: partial_schur only supports
-    # complex types, so we cast both solvers to the same dtype.
-    A = A_raw.astype(np.complex128)
+    # Both solvers use the same arithmetic: real for a real matrix, unless
+    # --complex is given, complex for a complex one
+    if args.complex or np.iscomplexobj(A_raw):
+        A = A_raw.astype(np.complex128)
+    else:
+        A = A_raw.astype(np.float64)
 
     parameters = EigensolverParameters.from_cli_args(args, n)
     parameters.p = p
@@ -112,18 +131,22 @@ def main():
     print(f"  shape={n}x{n}, nnz={nnz}, dtype={A.dtype}")
     print(parameters)
 
+    # Same starting vector for both solvers, real so that it is valid in
+    # both arithmetics
+    v0 = np.random.default_rng(args.seed).standard_normal(n).astype(A.dtype)
+
     # ------------------------------------------------------------------
     # ARPACK
     # ------------------------------------------------------------------
     print("\n--- Running ARPACK ---")
-    arpack_vals, arpack_vecs, arpack_stats = arpack_eig(A, parameters)
+    arpack_vals, arpack_vecs, arpack_stats = arpack_eig(A, parameters, v0)
     print(f"  matvecs={arpack_stats.matvecs}, elapsed={arpack_stats.elapsed:.2f}s for {arpack_stats.restarts} iterations")
 
     # ------------------------------------------------------------------
     # partial_schur
     # ------------------------------------------------------------------
     print(f"\n--- Running partial_schur (p = {parameters.p}) ---")
-    ps_vals, ps_vecs, ps_stats = arnoldi_py_eig(A, parameters)
+    ps_vals, ps_vecs, ps_stats = arnoldi_py_eig(A, parameters, v0)
     print(f"  matvecs={ps_stats.matvecs}, elapsed={ps_stats.elapsed:.2f}s for {ps_stats.restarts} iterations")
 
     # ------------------------------------------------------------------

@@ -88,6 +88,9 @@ def partial_schur(
     else:
         use_dynamic_p = False
         assert nev <= p < max_dim
+    # p is adjusted at each restart, e.g. to keep a conjugate pair: fixed_p
+    # keeps the requested value, so that adjustments do not accumulate
+    fixed_p = p
 
     # Using order=F significantly speeds up the cases where orthonormalization
     # is a bottleneck. Observed 3x performance increase in some cases
@@ -172,6 +175,8 @@ def partial_schur(
 
         if use_dynamic_p:
             p = n_converged + max(1, int(np.floor((max_dim - n_converged) * keep)))
+        else:
+            p = fixed_p
         # assert to shut up the type checker
         assert p is not None
         if has_converged:

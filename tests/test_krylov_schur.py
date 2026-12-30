@@ -341,6 +341,27 @@ class TestRealArithmetic:
         partial_schur(A, 4, max_dim=12, p=p, max_restarts=1000,
                       callback=CheckRelation())
 
+    def test_fixed_p_does_not_drift(self, dtype):
+        # Keeping a pair at the truncation moves p by 1 for that restart
+        # only: it should not carry over to the next restarts
+        ## Given
+        rng = np.random.default_rng(0)
+        n, p = 400, 13
+        A = (rng.standard_normal((n, n)) / np.sqrt(n)
+             + np.diag(np.linspace(0, 3, n))).astype(dtype)
+        start_dims = []
+
+        class RecordStartDim(Callback):
+            def on_arnoldi_start(self, restart, A_, V, H, start_dim, max_dim):
+                start_dims.append(start_dim)
+
+        ## When
+        partial_schur(A, 6, max_dim=20, p=p, max_restarts=1000,
+                      callback=RecordStartDim(), v0=rng.standard_normal(n))
+
+        ## Then
+        assert set(start_dims[1:]) <= {p - 1, p, p + 1}
+
     def test_pairs_converge_together(self, dtype):
         ## Given
         A = _PAIRS.astype(dtype)

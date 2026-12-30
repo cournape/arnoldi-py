@@ -2,14 +2,14 @@ import dataclasses
 import time
 
 import numpy as np
-import scipy.io
 import scipy.sparse as sp
 from petsc4py import PETSc
 from scipy.optimize import linear_sum_assignment
 from scipy.sparse.linalg import LinearOperator, eigs
 from slepc4py import SLEPc
 
-from arnoldi import partial_schur
+from arnoldi import Which, partial_schur
+from mat_io import load_suitesparse_mat  # noqa: F401, re-exported
 from arnoldi._utils import arg_largest_imag, arg_largest_magnitude, arg_largest_real
 
 PETSc.Log.begin()
@@ -77,6 +77,13 @@ def _snapshot_events() -> dict[str, int]:
     return snapshot
 
 
+def optional_int(value):
+    """ argparse type for an int option that also takes "None", e.g. --p None
+    for dynamic p in partial_schur.
+    """
+    return None if value == "None" else int(value)
+
+
 @dataclasses.dataclass
 class EigensolverParameters:
     nev: int = 6
@@ -91,7 +98,8 @@ class EigensolverParameters:
         max_dim = args.max_dim if args.max_dim is not None else min(max(2 * args.nev + 1, 20), n)
 
         return cls(
-            args.nev, max_dim, args.tol, args.max_it, args.p, args.which,
+            args.nev, max_dim, args.tol, args.max_it, getattr(args, "p", None),
+            args.which,
         )
 
 
@@ -142,23 +150,6 @@ def find_best_matching(a, b):
     return a[row_ind], b[col_ind]
 
 
-def load_suitesparse_mat(path: str) -> sp.csr_matrix:
-    """
-    Load a SuiteSparse MATLAB .mat file.
-    """
-    data = scipy.io.loadmat(path, squeeze_me=False)
-
-    # Try the SuiteSparse struct layout first
-    prob = data.get("Problem")
-    if prob is not None:
-        # prob is a (1,1) structured array; the matrix lives at field 'A'
-        A = prob[0, 0]["A"]
-        if sp.issparse(A):
-            return A.tocsr()
-
-    raise ValueError(f"No sparse matrix found in {path!r}")
-
-
 def compute_residuals(A, vals, vecs):
     for k, (val, vec) in enumerate(zip(vals, vecs.T)):
         res = np.linalg.norm(A @ vec - val * vec)
@@ -176,7 +167,7 @@ def print_residuals(label, A, vals, vecs):
         )
 
 
-def arpack_eig(A, parameters: EigensolverParameters):
+def arpack_eig(A, parameters: EigensolverParameters, v0=None):
     A = MatvecCounter(A)
     t0 = time.perf_counter()
 
@@ -187,6 +178,7 @@ def arpack_eig(A, parameters: EigensolverParameters):
         ncv=parameters.ncv,
         tol=parameters.tol,
         maxiter=parameters.max_restarts,
+        v0=v0,
     )
     elapsed = time.perf_counter() - t0
 
@@ -201,7 +193,7 @@ def arpack_eig(A, parameters: EigensolverParameters):
     return vals, vecs, Statistics(elapsed, A.dtype, matvecs, n_iters)
 
 
-def arnoldi_py_eig(A, parameters: EigensolverParameters):
+def arnoldi_py_eig(A, parameters: EigensolverParameters, v0=None):
     A = MatvecCounter(A)
     t0 = time.perf_counter()
 
@@ -213,6 +205,7 @@ def arnoldi_py_eig(A, parameters: EigensolverParameters):
         max_restarts=parameters.max_restarts,
         which=parameters.which,
         p=parameters.p,
+        v0=v0,
     )
     elapsed = time.perf_counter() - t0
 
@@ -220,7 +213,10 @@ def arnoldi_py_eig(A, parameters: EigensolverParameters):
     vals, S = np.linalg.eig(T)
     vecs = Q @ S
 
-    idx = WHICH_TO_SORT[parameters.which](vals)
+    # In real arithmetic, partial_schur returns nev + 1 Schur vectors when nev
+    # would split a conjugate pair: keep the nev most wanted, as ARPACK
+    sort_function = Which(parameters.which).sort_function_for(T.dtype)
+    idx = sort_function(vals)[:parameters.nev]
     vals = vals[idx]
     vecs = vecs[:, idx]
 
@@ -306,7 +302,8 @@ def solve_largest_real(
     max_it:   int   = 500,
     which:    str   = 'LM',
     tracker:  ConvergenceTracker = None,
-) -> list[tuple[complex, float]]:
+    v0:       np.ndarray = None,
+) -> tuple[list[tuple[complex, float]], int]:
     """
     Return the k eigenvalues with largest real part, together with their
     residual errors, sorted by descending real part.
@@ -322,10 +319,12 @@ def solve_largest_real(
     max_it   : maximum number of Arnoldi restarts
     which    : mode ('LR', 'LM', etc.)
     tracker  : optional ConvergenceTracker (monitor callback)
+    v0       : optional starting vector
 
     Returns
     -------
-    List of (eigenvalue, residual_error) tuples.
+    List of (eigenvalue, residual_error) tuples, and the number of
+    iterations.
     """
     if max_dim is None:
         max_dim = max(3 * k, k + 32)
@@ -354,6 +353,13 @@ def solve_largest_real(
     # ── Monitor ────────────────────────────────────────────────
     if tracker is not None:
         eps.setMonitor(tracker)
+
+    # ── Starting vector ────────────────────────────────────────
+    if v0 is not None:
+        v0_petsc = A_petsc.createVecs()[0]
+        lo, hi = v0_petsc.getOwnershipRange()
+        v0_petsc.getArray()[:] = v0[lo:hi]
+        eps.setInitialSpace([v0_petsc])
 
     # ── Allow command-line overrides (-eps_type, -eps_ncv, …) ──
     eps.setFromOptions()
@@ -393,10 +399,10 @@ def solve_largest_real(
 
     eps.destroy()
 
-    return results
+    return results, n_iter
 
 
-def slepc_eig(A, parameters: EigensolverParameters, tracker):
+def slepc_eig(A, parameters: EigensolverParameters, tracker, v0=None):
     comm = PETSc.COMM_WORLD
     A_petsc = scipy_csr_to_petsc(A, comm)
     A_shell, mv_ctx = wrap_with_matvec_counter(A_petsc)
@@ -404,7 +410,7 @@ def slepc_eig(A, parameters: EigensolverParameters, tracker):
     # ── Solve ───────────────────────────────────────────────────
     before = _snapshot_events()
     t0 = time.perf_counter()
-    results = solve_largest_real(
+    results, restarts = solve_largest_real(
         A_shell,
         k=parameters.nev,
         max_dim=parameters.ncv,
@@ -412,12 +418,12 @@ def slepc_eig(A, parameters: EigensolverParameters, tracker):
         max_it=parameters.max_restarts,
         which=parameters.which,
         tracker=tracker,
+        v0=v0,
     )
     elapsed = time.perf_counter() - t0
     after = _snapshot_events()
 
     matvecs = mv_ctx.matvecs
-    restarts = tracker.history[-1]["iter"]
 
     event_times = {name: after[name] - before[name] for name in _LOG_EVENT_FIELDS}
     stats = SLEPcStatistics(

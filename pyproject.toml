@@ -26,6 +26,7 @@ path = "src/arnoldi/_version.py"
 
 [dependency-groups]
 dev = [
+    "h5py>=3.16.0",
     "notebook>=7.4.2",
     { include-group = "test" },
 ]

@@ -36,6 +36,7 @@ from utils import (
     assert_allclose_conjugate,
     find_best_matching,
     load_suitesparse_mat,
+    optional_int,
     print_residuals,
     slepc_eig,
 )
@@ -65,7 +66,8 @@ def parse_args() -> argparse.Namespace:
                         help="Which eigenvalues to target: LM (largest magnitude) "
                              "or LR (largest real part). Default: LM")
     parser.add_argument(
-        "--p", type=int, default=None, help="P value in Krylov-Schur (unused)"
+        "--p", type=optional_int, default=None,
+        help="P value in Krylov-Schur, None for dynamic p (default: None)"
     )
     return parser.parse_args(clean)
 
