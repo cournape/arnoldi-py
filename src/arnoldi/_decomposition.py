@@ -15,9 +15,8 @@ norm = nlin.norm
 _MAX_BREAKDOWN_RETRIES = 5
 
 
-def arnoldi_decompose(A, V, H, invariant_tol=None, *, start_dim=0,
-                      max_dim=None, orthonormalize=None,
-                      restart_on_breakdown=False):
+def arnoldi_decompose(A, V, H, *, start_dim=0, max_dim=None,
+                      orthonormalize=None, restart_on_breakdown=False):
     """Run the arnoldi decomposition for square matrix a of dimension n.
 
     Parameters
@@ -28,23 +27,22 @@ def arnoldi_decompose(A, V, H, invariant_tol=None, *, start_dim=0,
         the krylov basis built by the Arnoldi decomposition
     H : ndarray of shape (m+1, m)
         H[:m, :m] is the Hessenberg matrix built by the Arnoldi decomposition
-    invariant_tol: float
-        threshold that controls when the decomposition detects an invariant
-        subspace (a breakdown): when the new vector w = A v_j, once
-        orthonormalized against the basis, has a norm <= invariant_tol *
-        ||A v_j||. Being relative, the test does not depend on the scaling of
-        A, as ARPACK's. Defaults to sqrt(eps).
     max_dim : int
         Max dimension of the Krylov space. By default, guessed from V.shape
+    orthonormalize : callable, optional
+        orthonormalize(w, V, h) -> (beta, breakdown), see the functions of
+        arnoldi._ortho. Defaults to dgks_gs.
     restart_on_breakdown : bool
-        What to do on a breakdown ("lucky break"), i.e. when the Krylov space
-        is an invariant subspace of A. If False, stop and return the
-        decomposition built so far, with the last vector of V and the
-        coupling entry of H set to 0. If True, do as ARPACK: set the coupling
-        entry of H to 0, and continue with a random vector orthogonal to the
-        current basis. H is then block upper triangular, and the Ritz pairs of
-        the invariant block are exact. If the basis already spans the whole
-        space, the residual vector is set to 0.
+        What to do on a breakdown, i.e. when the new vector w = A v_j is in
+        the span of the basis up to rounding errors, as decided by
+        orthonormalize: the Krylov space is then an invariant subspace of A.
+        If False, stop and return the decomposition built so far,
+        with the last vector of V and the coupling entry of H set to 0. If
+        True, do as ARPACK: set the coupling entry of H to 0, and continue
+        with a random vector orthogonal to the current basis. H is then
+        block upper triangular, and the Ritz pairs of the invariant block
+        are exact. If the basis already spans the whole space, the residual
+        vector is set to 0.
 
     Returns
     -------
@@ -52,13 +50,8 @@ def arnoldi_decompose(A, V, H, invariant_tol=None, *, start_dim=0,
     Ha : ndarray of shape (max_dim+1, max_dim)
     n_iter : int
         <= max_dim. The number of iterations actually run. Is lower than
-        max_dim in case a "lucky break" is found, i.e. the Krylov basis
-        invariant is lower dimension than max_dim, and restart_on_breakdown is
-        False
+        max_dim in case of a breakdown, and restart_on_breakdown is False
     """
-    # Logic of sqrt copied from Julia's ArnoldiMethod.jl package
-    if invariant_tol is None:
-        invariant_tol = np.sqrt(np.finfo(A.dtype).eps)
     if orthonormalize is None:
         orthonormalize = DEFAULT_ORTHONORMALIZER
 
@@ -78,20 +71,20 @@ def arnoldi_decompose(A, V, H, invariant_tol=None, *, start_dim=0,
         w = V[:, j+1]
         w[:] = A @ V[:, j]
 
-        beta, breakdown = orthonormalize(w, V[:, :j+1], H[:j+1, j], invariant_tol)
+        beta, breakdown = orthonormalize(w, V[:, :j+1], H[:j+1, j])
         if breakdown:
             if not restart_on_breakdown:
-                # w is the residual left by orthonormalization, below
-                # invariant_tol * ||A v_j||: it is not a basis vector
-                H[j + 1, j] = 0
-                w[:] = 0
                 max_dim = j + 1
+                # Discard the residual left by orthonormalization, at the
+                # rounding level of ||A v_j||: it is not a basis vector
+                V[:, max_dim] = 0
+                H[max_dim, j] = 0
                 return V[:, :max_dim+1], H[:max_dim+1, :max_dim], max_dim
             # Decouple the invariant subspace, and extend the basis with a new
             # direction. Even at the last column, the residual vector must be
             # a valid basis vector: Krylov-Schur restarts from it.
             H[j + 1, j] = 0
-            _extend_basis(w, V[:, :j+1], invariant_tol, orthonormalize)
+            _extend_basis(w, V[:, :j+1], orthonormalize)
         else:
             H[j + 1, j] = beta
             w /= beta
@@ -99,7 +92,7 @@ def arnoldi_decompose(A, V, H, invariant_tol=None, *, start_dim=0,
     return V[:, :max_dim+1], H[:max_dim+1, :max_dim], max_dim
 
 
-def _extend_basis(w, V, invariant_tol, orthonormalize):
+def _extend_basis(w, V, orthonormalize):
     """ Set w to a random unit vector orthogonal to the orthonormal basis V.
 
     If V already spans the whole space, set w to 0 instead.
@@ -112,7 +105,7 @@ def _extend_basis(w, V, invariant_tol, orthonormalize):
     h = np.empty(j, dtype=V.dtype)
     for _ in range(_MAX_BREAKDOWN_RETRIES):
         w[:] = rand_normalized_vector(n, V.dtype)
-        beta, breakdown = orthonormalize(w, V, h, invariant_tol)
+        beta, breakdown = orthonormalize(w, V, h)
         if not breakdown:
             w /= beta
             return

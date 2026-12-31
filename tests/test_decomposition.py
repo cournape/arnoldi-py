@@ -52,13 +52,24 @@ def _arnoldi_arrays(v0, m):
     return V, H
 
 
+def _random_with_eigenvector_e1(n, dtype, rng=None):
+    """ Random sparse A with e_1 as an exact eigenvector, in any precision:
+    the first column of A is a_11 e_1, a_11 >= 1. Arnoldi from e_1 then
+    breaks down at the first step, A e_1 being exactly in the span of e_1.
+    """
+    A = sp.random(n, n, density=5 / n, dtype=dtype, rng=rng)
+    A += sp.diags_array(np.ones(n, dtype=dtype))
+    A = A.tolil()
+    A[1:, 0] = 0
+    return A.tocsr()
+
+
 class TestArnoldiDecompositionFunction:
     @pytest.mark.parametrize("dtype", ALL_DTYPES)
     def test_invariant_simple(self, dtype):
         ## Given
         n = 10
         m = 6
-        _, atol = tolerances(dtype)
 
         A = sp.random(n, n, density=5 / n, dtype=dtype)
         A += sp.diags_array(np.ones(n, dtype=dtype))
@@ -66,7 +77,7 @@ class TestArnoldiDecompositionFunction:
         V, H = _arnoldi_arrays(rand_normalized_vector(n, dtype), m)
 
         ## When
-        Va, Ha, n_iter = arnoldi_decompose(A, V, H, atol)
+        Va, Ha, n_iter = arnoldi_decompose(A, V, H)
 
         ## Then
         assert_invariants(A, Va, Ha, n_iter)
@@ -77,7 +88,6 @@ class TestArnoldiDecompositionFunction:
         n = 10
         m = 6
         max_dim = 3
-        _, atol = tolerances(dtype)
 
         A = sp.random(n, n, density=5 / n, dtype=dtype)
         A += sp.diags_array(np.ones(n, dtype=dtype))
@@ -85,7 +95,7 @@ class TestArnoldiDecompositionFunction:
         V, H = _arnoldi_arrays(rand_normalized_vector(n, dtype), m)
 
         ## When
-        Va, Ha, n_iter = arnoldi_decompose(A, V, H, atol, max_dim=max_dim)
+        Va, Ha, n_iter = arnoldi_decompose(A, V, H, max_dim=max_dim)
 
         ## Then
         assert Va.shape == (n, max_dim+1)
@@ -94,27 +104,51 @@ class TestArnoldiDecompositionFunction:
 
     @pytest.mark.parametrize("dtype", ALL_DTYPES)
     def test_converge_first_iteration(self, dtype):
+        # v0 is an eigenvector computed by eigs, accurate up to rounding
+        # errors. After the first step, the part of A v0 outside span(v0) is
+        # of the size of rounding errors, so that H[1, 0] is tiny. Whether
+        # the decomposition stops there (breakdown) or goes on depends on
+        # those rounding errors: both are accepted.
+
         ## Given
         n = 10
         m = 6
         _, atol = tolerances(dtype)
 
-        A = sp.random(n, n, density=5 / n, dtype=dtype)
+        A = sp.random(n, n, density=5 / n, dtype=dtype, rng=0)
         A += sp.diags_array(np.ones(n, dtype=dtype))
 
-        ## When
         # the Arnoldi decomposition is initialized with an eigenvector
         _, r_vecs = sp.linalg.eigs(A)
-
         V, H = _arnoldi_arrays(r_vecs[:, 0].astype(dtype), m)
 
-        Vm, Hm, n_iter = arnoldi_decompose(A, V, H, atol)
+        ## When
+        Vm, Hm, n_iter = arnoldi_decompose(A, V, H)
+
+        ## Then
+        assert n_iter in (1, m)
+        assert Vm.shape == (n, n_iter+1)
+        assert Hm.shape == (n_iter+1, n_iter)
+        assert abs(Hm[1, 0]) <= atol * norm(A.toarray())
+        assert_invariants(A, Vm, Hm, n_iter)
+
+    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    def test_breakdown_on_exact_eigenvector(self, dtype):
+        ## Given
+        n = 10
+        m = 6
+        A = _random_with_eigenvector_e1(n, dtype, rng=0)
+        V, H = _arnoldi_arrays(basis_vector(n, 1, dtype), m)
+
+        ## When
+        Vm, Hm, n_iter = arnoldi_decompose(A, V, H)
 
         ## Then
         # Only one iteration is expected
         assert n_iter == 1
         assert Vm.shape == (n, n_iter+1)
         assert Hm.shape == (n_iter+1, 1)
+        assert Hm[1, 0] == 0
         assert_invariants(A, Vm, Hm, n_iter)
 
     @pytest.mark.parametrize("dtype", ALL_DTYPES)
@@ -122,20 +156,13 @@ class TestArnoldiDecompositionFunction:
         ## Given
         n = 10
         m = 6
-        _, atol = tolerances(dtype)
 
-        A = sp.random(n, n, density=5 / n, dtype=dtype)
-        A += sp.diags_array(np.ones(n, dtype=dtype))
-
-        # the Arnoldi decomposition is initialized with an eigenvector
-        _, r_vecs = sp.linalg.eigs(A)
-
-        V, H = _arnoldi_arrays(r_vecs[:, 0].astype(dtype), m)
+        # the Arnoldi decomposition is initialized with an exact eigenvector
+        A = _random_with_eigenvector_e1(n, dtype, rng=0)
+        V, H = _arnoldi_arrays(basis_vector(n, 1, dtype), m)
 
         ## When
-        Vm, Hm, n_iter = arnoldi_decompose(
-            A, V, H, atol, restart_on_breakdown=True
-        )
+        Vm, Hm, n_iter = arnoldi_decompose(A, V, H, restart_on_breakdown=True)
 
         ## Then
         # The basis is extended past the breakdown, up to max_dim
@@ -149,28 +176,23 @@ class TestArnoldiDecompositionFunction:
     @pytest.mark.parametrize("scale", [1e-9, 1e9])
     @pytest.mark.parametrize("dtype", DTYPES)
     def test_breakdown_is_scale_invariant(self, dtype, scale):
-        # The breakdown test is relative to ||A v_j||: scaling A does neither
-        # trigger spurious breakdowns (small scale), nor hide actual ones
-        # (large scale), with the default invariant tolerance
+        # The breakdown test only compares norms before and after each
+        # Gram-Schmidt pass, so that the scale of A does not matter: no
+        # breakdown from a random start, a breakdown from an eigenvector
 
         ## Given
         n = 50
         m = 10
         rng = np.random.default_rng(0)
 
-        A = sp.random(n, n, density=0.2, dtype=dtype, rng=rng)
-        A += sp.diags_array(np.ones(n, dtype=dtype))
-        A = scale * A.tocsr()
-
-        _, r_vecs = np.linalg.eig(A.toarray().astype(np.complex128))
-        eigenvector = (r_vecs[:, 0] / norm(r_vecs[:, 0])).astype(dtype)
+        A = scale * _random_with_eigenvector_e1(n, dtype, rng=rng)
 
         ## When
         _, _, n_iter_random = arnoldi_decompose(
             A, *_arnoldi_arrays(rand_normalized_vector(n, dtype), m)
         )
         V, H, n_iter_eigenvector = arnoldi_decompose(
-            A, *_arnoldi_arrays(eigenvector, m)
+            A, *_arnoldi_arrays(basis_vector(n, 1, dtype), m)
         )
 
         ## Then
@@ -185,7 +207,6 @@ class TestArnoldiDecompositionFunction:
     def test_restart_on_breakdown_whole_space(self, dtype):
         ## Given
         n = 5
-        _, atol = tolerances(dtype)
 
         A = np.diag(np.arange(1, n+1)).astype(dtype)
 
@@ -193,9 +214,7 @@ class TestArnoldiDecompositionFunction:
 
         ## When
         # Every step breaks down: e_1, then each random vector is replaced
-        Vm, Hm, n_iter = arnoldi_decompose(
-            A, V, H, atol, restart_on_breakdown=True
-        )
+        Vm, Hm, n_iter = arnoldi_decompose(A, V, H, restart_on_breakdown=True)
 
         ## Then
         # Once the basis spans the whole space, the residual vector is 0
@@ -236,14 +255,13 @@ class TestArnoldiDecompositionProperties:
 
     def check_invariants(self, dtype, inputs, restart_on_breakdown):
         ## Given
+        # The vector dropped on a breakdown is of the size of rounding
+        # errors on A v_j, within the tolerance of assert_invariants
         problem, v0, m = _astype(inputs, dtype)
-        # A residual discarded on a breakdown is below atol * ||A v_j||
-        # <= atol * ||A||: within the tolerance of assert_invariants
-        _, atol = tolerances(dtype)
 
         ## When
         V, H, n_iter = arnoldi_decompose(
-            problem.A, *_arnoldi_arrays(v0, m), atol,
+            problem.A, *_arnoldi_arrays(v0, m),
             restart_on_breakdown=restart_on_breakdown,
         )
 
@@ -259,30 +277,29 @@ class TestArnoldiDecompositionProperties:
         # 1 or 2 distinct eigenvalues, each of multiplicity 1 to 8
         multiplicities=st.lists(st.integers(1, 8), min_size=1, max_size=2),
     )))
-    def test_stops_at_krylov_grade(self, dtype, inputs):
-        # The Krylov space of a diagonalizable matrix is invariant after at
-        # most as many steps as distinct eigenvalues: the decomposition breaks
-        # down by then, e.g. after 2 steps for 2 eigenvalues of multiplicity 4.
+    def test_few_distinct_eigenvalues(self, dtype, inputs):
+        # When A (diagonalizable) has d distinct eigenvalues, the Krylov space
+        # stops growing after d steps: in exact arithmetic, A v_{d-1} is in
+        # the span of v_0, ..., v_{d-1}, e.g. after 2 steps for 2 eigenvalues
+        # of multiplicity 4. A is diagonal, with 1 or 2 distinct eigenvalues.
         #
-        # This only holds reliably for few distinct eigenvalues. A is diagonal,
-        # so that its eigenvalues are exactly repeated in any precision, but
-        # Arnoldi computes the exact decomposition of a nearby A + E,
-        # ||E|| ~ eps ||A||, whose repeated eigenvalues are split. The residual
-        # at the Krylov grade is that splitting, amplified by a factor growing
-        # quickly with the number of distinct eigenvalues. Relative to
-        # ||A v_j||, as the breakdown test, it is measured up to 5e-14 for 2
-        # distinct eigenvalues in double precision, but already 3.5e-5 in
-        # single precision: hence the default invariant tolerance sqrt(eps)
-        # (1.5e-8, 3.4e-4), instead of the atol of the other tests.
+        # With rounding errors, the new vector at step d is small but not
+        # always zero, so that the decomposition does not always stop there.
+        # If it goes on, H[d, d-1] must be small: below sqrt(eps) *
+        # ||A v_{d-1}||.
 
         ## Given
         problem, v0, m = _astype(inputs, dtype)
+        d = problem.n_distinct
 
         ## When
-        _, _, n_iter = arnoldi_decompose(problem.A, *_arnoldi_arrays(v0, m))
+        V, H, n_iter = arnoldi_decompose(problem.A, *_arnoldi_arrays(v0, m))
 
         ## Then
-        assert n_iter <= problem.n_distinct
+        if n_iter > d:
+            A_v = problem.A @ V[:, d-1]
+            bound = np.sqrt(np.finfo(dtype).eps) * norm(A_v)
+            assert abs(H[d, d-1]) <= bound
 
     @given(inputs=arnoldi_inputs(eigenproblems(
         hermitian=True, multiplicities=3,
@@ -297,7 +314,7 @@ class TestArnoldiDecompositionProperties:
 
         ## When
         _, H, n_iter = arnoldi_decompose(
-            problem.A, *_arnoldi_arrays(v0, m), atol
+            problem.A, *_arnoldi_arrays(v0, m)
         )
 
         ## Then
@@ -327,10 +344,10 @@ class TestArnoldiDecompositionProperties:
 
         ## When
         V, H, n_iter = arnoldi_decompose(
-            problem.A, *_arnoldi_arrays(v0, m), atol
+            problem.A, *_arnoldi_arrays(v0, m)
         )
         V_s, H_s, n_iter_s = arnoldi_decompose(
-            alpha * problem.A, *_arnoldi_arrays(v0, m), atol
+            alpha * problem.A, *_arnoldi_arrays(v0, m)
         )
 
         ## Then

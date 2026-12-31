@@ -1,3 +1,18 @@
+""" Orthonormalization of a vector against an orthonormal basis.
+
+The orthonormalizers share the breakdown test of ARPACK (dnaitr), Kahan's
+"twice is enough" algorithm (Parlett, The Symmetric Eigenvalue Problem,
+section 6.9): a Gram-Schmidt pass is accepted if it keeps more than
+1/sqrt(2) of the norm of its input, else a second pass is done, and if
+that one does not either, w is numerically in the span of V: breakdown.
+
+1/sqrt(2) comes from the DGKS criterion (Daniel, Gragg, Kaufman, Stewart,
+1976). The rounding errors of a pass are of the order of eps ||w||, the norm
+of its input, so that its output r is contaminated by span(V) in proportion
+to eps ||w|| / ||r|| = eps / sin(phi), phi the angle between w and span(V).
+Keeping more than 1/sqrt(2) of the norm, i.e. phi > 45 degrees, bounds that
+amplification by sqrt(2): r is orthogonal to V to working precision.
+"""
 import numpy as np
 from scipy.linalg import get_blas_funcs
 
@@ -24,163 +39,144 @@ def _blas_funcs(w, V):
     return nrm2, gemv, np.finfo(dtype).dtype.type
 
 
-def dgks_mgs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8,
-             eta=M_SQRT1_2):
-    """ Reorthonormalization using Modified Gram-Schmidt, with DGKS-controlled
-    double re-orthonormalization
+def _gs_pass(w, V, h, gemv):
+    """ One classical Gram-Schmidt pass: w -= V V^H w, h += V^H w.
+
+    The coefficients V^H w are all computed from the input w, with one
+    matrix-vector product, and w is updated with a second one.
+    """
+    tmp = gemv(1.0, V, w, trans=2)
+    h += tmp
+    w -= gemv(1.0, V, tmp)
+
+
+def _mgs_pass(w, V, h):
+    """ One modified Gram-Schmidt pass: w -= V V^H w, h += V^H w.
+
+    Same result as _gs_pass in exact arithmetic, but w is updated after each
+    column v_i of V, so that the coefficient of v_i is computed from w
+    already orthogonalized against v_1, ..., v_{i-1}. It loses less
+    orthogonality than _gs_pass, but is a python loop instead of two BLAS
+    calls.
+    """
+    for i in range(V.shape[1]):
+        coeff = np.vdot(V[:, i], w)
+        h[i] += coeff
+        w -= coeff * V[:, i]
+
+
+def dgks_mgs(w, V, h):
+    """ Orthonormalization using Modified Gram-Schmidt, with a second pass
+    when the DGKS criterion shows that the first one lost orthogonality.
 
     Parameters
     ----------
     w: ndarray of shape (n,)
-        The array to orthonormalize
+        The array to orthonormalize (modified in place)
     V: ndarray of shape (n, j)
-        The basis to orthonormalize against
+        The orthonormal basis to orthonormalize against
     h: ndarray of shape (j,)
         The array to accumulate the scalar products (modified in place)
-    tol: float
-        Breakdown tolerance, relative to the norm of w before
-        orthonormalization: w is in the span of V if its norm after
-        orthonormalization is <= tol * its norm before. Being relative, the
-        test does not depend on the scaling of w, e.g. on the norm of A for
-        w = A v.
-    eta: float
-        Double reorthonormalization will be done if norm(w after ortho) /
-        norm(w before ortho) < eta
 
     Returns
     -------
     beta: float
         the final norm of w after orthonormalization
     breakdown: bool
-        True if w could not be orthonormalized against V, i.e. when w is in the
-        span of V. Always True if w is 0
+        True if w is in the span of V up to rounding errors: the second
+        Gram-Schmidt pass also kept at most 1/sqrt(2) of the norm of its
+        input. Always True if w is 0.
     """
-    j = V.shape[1]
-
+    h[:] = 0
     before = np.linalg.norm(w)
 
-    # Modified Gram-Schmidt (MGS) for orthonormalization
-    for i in range(j):
-        h[i] = np.vdot(V[:, i], w)
-        w -= h[i] * V[:, i]
-
+    _mgs_pass(w, V, h)
     after = np.linalg.norm(w)
+    # DGKS criterion: a second pass only if the first one lost orthogonality
+    if after > M_SQRT1_2 * before:
+        return after, False
 
-    # DGKS criterian for double MGS
-    if after < eta * before:
-        for i in range(j):
-            coeff = np.vdot(V[:, i], w)
-            h[i] += coeff
-            w -= coeff * V[:, i]
-
+    _mgs_pass(w, V, h)
     beta = np.linalg.norm(w)
-    return beta, beta <= tol * before
+    return beta, not beta > M_SQRT1_2 * after
 
 
-def dgks_gs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8,
-            eta=M_SQRT1_2):
-    """ Double reorthonormalization using Gram-Schmidt, with DGKS criterion to
-    trigger double orthonormalization.
+def dgks_gs(w, V, h):
+    """ Orthonormalization using classical Gram-Schmidt, with a second pass
+    when the DGKS criterion shows that the first one lost orthogonality.
 
     Parameters
     ----------
     w: ndarray of shape (n,)
-        The array to orthonormalize
+        The array to orthonormalize (modified in place)
     V: ndarray of shape (n, j)
-        The basis to orthonormalize against
+        The orthonormal basis to orthonormalize against
     h: ndarray of shape (j,)
         The array to accumulate the scalar products (modified in place)
-    tol: float
-        Breakdown tolerance, relative to the norm of w before
-        orthonormalization: w is in the span of V if its norm after
-        orthonormalization is <= tol * its norm before. Being relative, the
-        test does not depend on the scaling of w, e.g. on the norm of A for
-        w = A v.
-    eta: float
-        Double reorthonormalization will be done if norm(w after ortho) /
-        norm(w before ortho) < eta
 
     Returns
     -------
     beta: float
         the final norm of w after orthonormalization
     breakdown: bool
-        True if w could not be orthonormalized against V, i.e. when w is in the
-        span of V. Always True if w is 0
+        True if w is in the span of V up to rounding errors: the second
+        Gram-Schmidt pass also kept at most 1/sqrt(2) of the norm of its
+        input. Always True if w is 0.
 
     Notes
     -----
-
     Using DGKS criterion for double orthonormalization with standard Gram
     Schmidt (GS) is enough, and modified GS superfluous. In Python, GS can
     be implemented without a loop so will be significantly faster. See "On
     the loss of orthogonality in the Gram-Schmidt orthogonalization process",
     from Giraud, Langou, Rozložník (2005) for details.
     """
-    j = V.shape[1]
     nrm2, gemv, real = _blas_funcs(w, V)
+    h[:] = 0
+    before = nrm2(w)
 
-    beta_before = nrm2(w)
+    _gs_pass(w, V, h, gemv)
+    after = nrm2(w)
+    # DGKS criterion: a second pass only if the first one lost orthogonality
+    if after > M_SQRT1_2 * before:
+        return real(after), False
 
-    tmp = gemv(1.0, V, w, trans=2)
-    h[:j+1] = tmp
-    w -= gemv(1.0, V, tmp)
-
+    _gs_pass(w, V, h, gemv)
     beta = nrm2(w)
-
-    # DGKS criterian for double MGS
-    if beta < beta_before * eta:
-        tmp = gemv(1.0, V, w, trans=2)
-        h[:j+1] += tmp
-        w -= gemv(1.0, V, tmp)
-        beta = nrm2(w)
-
-    beta = real(beta)
-    return beta, beta <= tol * beta_before
+    return real(beta), not beta > M_SQRT1_2 * after
 
 
-def double_gs(w: np.ndarray, V: np.ndarray, h: np.ndarray, tol: float=1e-8):
-    """ Double reorthonormalization using Gram-Schmidt
+def double_gs(w, V, h):
+    """ Orthonormalization using classical Gram-Schmidt, always with two
+    passes.
 
     Parameters
     ----------
     w: ndarray of shape (n,)
-        The array to orthonormalize
+        The array to orthonormalize (modified in place)
     V: ndarray of shape (n, j)
-        The basis to orthonormalize against
+        The orthonormal basis to orthonormalize against
     h: ndarray of shape (j,)
         The array to accumulate the scalar products (modified in place)
-    tol: float
-        Breakdown tolerance, relative to the norm of w before
-        orthonormalization: w is in the span of V if its norm after
-        orthonormalization is <= tol * its norm before. Being relative, the
-        test does not depend on the scaling of w, e.g. on the norm of A for
-        w = A v.
 
     Returns
     -------
     beta: float
         the final norm of w after orthonormalization
     breakdown: bool
-        True if w could not be orthonormalized against V, i.e. when w is in the
-        span of V. Always True if w is 0
-
+        True if w is in the span of V up to rounding errors: the second
+        Gram-Schmidt pass kept at most 1/sqrt(2) of the norm of its input,
+        i.e. of the output of the first pass. Always True if w is 0.
     """
-    j = V.shape[1]
     nrm2, gemv, real = _blas_funcs(w, V)
+    h[:] = 0
 
-    beta_before = nrm2(w)
+    _gs_pass(w, V, h, gemv)
+    after = nrm2(w)
 
-    tmp = gemv(1.0, V, w, trans=2)
-    h[:j+1] = tmp
-    w -= gemv(1.0, V, tmp)
-
-    tmp = gemv(1.0, V, w, trans=2)
-    h[:j+1] += tmp
-    w -= gemv(1.0, V, tmp)
-    beta = real(nrm2(w))
-
-    return beta, beta <= tol * beta_before
+    _gs_pass(w, V, h, gemv)
+    beta = nrm2(w)
+    return real(beta), not beta > M_SQRT1_2 * after
 
 
 DEFAULT_ORTHONORMALIZER = dgks_gs

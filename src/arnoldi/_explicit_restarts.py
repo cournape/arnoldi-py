@@ -111,9 +111,7 @@ def explicit_restarts_with_deflation(
         V[:, k] = v0
 
         for restart in range(max_restarts):
-            V_a, H_a, n_iter = arnoldi_decompose(
-                A, V, H, start_dim=k, invariant_tol=tol
-            )
+            V_a, H_a, n_iter = arnoldi_decompose(A, V, H, start_dim=k)
 
             m = n_iter
             assert m > k
