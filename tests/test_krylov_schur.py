@@ -148,6 +148,47 @@ class TestPartialSchur:
         tol = _assert_partial_schur(A, Q, T)
         np.testing.assert_allclose(np.diag(T), [50, 49, 48, 47], atol=tol)
 
+    def test_small_eigenvalues_with_large_tol(self, dtype):
+        # Regression test. partial_schur used to pass tol to the Arnoldi
+        # steps, to decide when the new vector A v_j is in the span of the
+        # basis (breakdown): when its part outside the span was below
+        # tol * ||A v_j||, it was dropped and H set to 0 at that step.
+        #
+        # This was wrong: tol is the accuracy wanted on the eigenvalues, not
+        # the size of rounding errors. The dropped part is not rounding
+        # errors, it is part of A v_j: dropping it makes H the projection of
+        # a different matrix, A + E with ||E|| up to tol * ||A||. The
+        # eigenvalues of the block of H above that step are then exact for
+        # A + E, so that they look converged, but their error for A is of
+        # the order of tol * ||A||, much more than tol times the eigenvalue
+        # when it is small next to ||A||.
+        #
+        # Here the wanted eigenvalues, 0.01 to 0.03, are tiny next to the
+        # others, around -100 and spread over 0.1. Once the Krylov space
+        # holds the wanted eigenvectors, the new vectors are about 1e-3 times
+        # smaller than A v_j, below tol = 1e-2: dropping them gave eigenvalues
+        # wrong in the second digit.
+
+        ## Given
+        rng = np.random.default_rng(0)
+        n = 200
+        tol = 1e-2
+        wanted = np.array([0.03, 0.02, 0.01])
+        eigenvalues = np.concatenate([-100 + 0.1 * rng.random(n - 3), wanted])
+        A = np.diag(eigenvalues).astype(dtype)
+        v0 = rng.standard_normal(n)
+
+        ## When
+        _, T, _ = partial_schur(
+            A, 3, max_dim=10, which="LR", stopping_criterion=tol, v0=v0,
+        )
+
+        ## Then
+        # Converged as requested: relative error <= tol on each eigenvalue
+        found = np.linalg.eigvals(T)
+        found = found[np.argsort(-found.real)]
+        np.testing.assert_allclose(found, wanted, rtol=tol)
+
 
 class TestRepeatedEigenvalues:
     # Known limitation of single vector Krylov methods: the Krylov space of a

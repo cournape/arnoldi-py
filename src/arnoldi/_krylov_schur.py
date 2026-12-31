@@ -105,7 +105,7 @@ def partial_schur(
     for restart in range(max_restarts):
         callback.on_arnoldi_start(restart, A, V, H, start_dim, max_dim)
         V_a, H_a, m = arnoldi_decompose(
-            A, V, H, max_dim=max_dim, start_dim=start_dim, invariant_tol=tol,
+            A, V, H, max_dim=max_dim, start_dim=start_dim,
             orthonormalize=orthonormalize, restart_on_breakdown=True,
         )
         # One matvec per new basis vector, for columns start_dim..m-1
