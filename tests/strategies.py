@@ -6,6 +6,8 @@ Building blocks, one concern each:
 - spectra: the eigenvalues, with a given multiplicity and spread
 - transforms: an invertible transform X with a given condition number
 - unit_vectors: e.g. start vectors
+- vectors: of any dtype and scale, subnormal and overflowing norms
+  optionally included
 
 Eigenproblems:
 
@@ -190,6 +192,47 @@ def unit_vectors(draw, n):
     rng = _rng(draw)
     v = rng.standard_normal(n) + 1j * rng.standard_normal(n)
     return v / np.linalg.norm(v)
+
+
+@st.composite
+def vectors(draw, dtype, *, extremes=True):
+    """ Random real or complex vectors of the given dtype, at any scale.
+
+    The components are spread over up to 60 binades below the largest one,
+    of magnitude 2^k, so that 2^k <= norm <= sqrt(n) 2^k.
+
+    The components are always finite. Over most of the exponent range, the
+    squares of the norm overflow (k above about maxexp / 2) or underflow (k
+    below about minexp / 2), while the norm itself is a normal number, e.g.
+    to test a norm for spurious overflow and underflow.
+
+    extremes : bool
+        If True, k spans the whole exponent range, so that the norm itself
+        may also be subnormal, or above max (its correctly rounded value
+        then being inf), both rarely. If False, the norm is always a normal
+        number.
+    """
+    info = np.finfo(dtype)
+    n = draw(st.integers(1, 100))
+    spread = draw(st.integers(0, 60))
+    if extremes:
+        # From the smallest subnormal to the largest finite power of 2
+        k_min, k_max = int(np.log2(info.smallest_subnormal)), info.maxexp - 1
+    else:
+        # tiny <= norm <= max, with a factor 2 margin for rounding
+        k_min = info.minexp + 1
+        k_max = int(np.log2(info.max / np.sqrt(n))) - 1
+    k = draw(st.integers(k_min, k_max))
+    rng = _rng(draw)
+
+    z = rng.standard_normal(n)
+    if np.dtype(dtype).kind == "c":
+        z = z + 1j * rng.standard_normal(n)
+    z *= 2.0 ** -rng.integers(0, spread + 1, n)
+    z /= np.max(np.abs(z))
+    z *= 2.0 ** k
+    with np.errstate(under="ignore"):
+        return z.astype(dtype)
 
 
 ### Eigenproblems

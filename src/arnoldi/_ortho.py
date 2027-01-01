@@ -88,16 +88,16 @@ def dgks_mgs(w, V, h):
         input. Always True if w is 0.
     """
     h[:] = 0
-    before = np.linalg.norm(w)
+    before = nrm2(w)
 
     _mgs_pass(w, V, h)
-    after = np.linalg.norm(w)
+    after = nrm2(w)
     # DGKS criterion: a second pass only if the first one lost orthogonality
     if after > M_SQRT1_2 * before:
         return after, False
 
     _mgs_pass(w, V, h)
-    beta = np.linalg.norm(w)
+    beta = nrm2(w)
     return beta, not beta > M_SQRT1_2 * after
 
 
@@ -131,18 +131,18 @@ def dgks_gs(w, V, h):
     the loss of orthogonality in the Gram-Schmidt orthogonalization process",
     from Giraud, Langou, Rozložník (2005) for details.
     """
-    nrm2, gemv, real = _blas_funcs(w, V)
+    blas_nrm2, gemv, real = _blas_funcs(w, V)
     h[:] = 0
-    before = nrm2(w)
+    before = blas_nrm2(w)
 
     _gs_pass(w, V, h, gemv)
-    after = nrm2(w)
+    after = blas_nrm2(w)
     # DGKS criterion: a second pass only if the first one lost orthogonality
     if after > M_SQRT1_2 * before:
         return real(after), False
 
     _gs_pass(w, V, h, gemv)
-    beta = nrm2(w)
+    beta = blas_nrm2(w)
     return real(beta), not beta > M_SQRT1_2 * after
 
 
@@ -168,15 +168,77 @@ def double_gs(w, V, h):
         Gram-Schmidt pass kept at most 1/sqrt(2) of the norm of its input,
         i.e. of the output of the first pass. Always True if w is 0.
     """
-    nrm2, gemv, real = _blas_funcs(w, V)
+    blas_nrm2, gemv, real = _blas_funcs(w, V)
     h[:] = 0
 
     _gs_pass(w, V, h, gemv)
-    after = nrm2(w)
+    after = blas_nrm2(w)
 
     _gs_pass(w, V, h, gemv)
-    beta = nrm2(w)
+    beta = blas_nrm2(w)
     return real(beta), not beta > M_SQRT1_2 * after
 
 
-DEFAULT_ORTHONORMALIZER = dgks_gs
+# Same algorithms as above, with all the BLAS calls through numpy, hence our
+# own nrm2: PyPI wheels of numpy and scipy each bundle their own OpenBLAS,
+# whose thread pools contend for the cores when numpy and scipy BLAS calls
+# alternate, e.g. up to 10x slower Gram-Schmidt passes in Krylov-Schur.
+def nrm2(w):
+    """ 2-norm of the real or complex vector w, robust to overflow and
+    underflow, as BLAS nrm2.
+
+    sqrt(vdot(w, w)), unless ||w||^2 overflows or underflows (below n * tiny,
+    the squares rounded to subnormals lose precision). Then the reference
+    BLAS algorithm (Hammarling): scale * sqrt(sum (t / scale)^2), t the real
+    and imaginary parts of w, scale = max |t|.
+    """
+    sq = np.vdot(w, w).real
+    if np.isfinite(sq) and sq >= w.size * np.finfo(sq.dtype).tiny:
+        return np.sqrt(sq)
+
+    if np.iscomplexobj(w):
+        t = np.concatenate([w.real, w.imag])
+    else:
+        t = w.copy()
+    np.abs(t, out=t)
+    scale = np.max(t, initial=0)
+    if scale == 0 or not np.isfinite(scale):
+        # w is 0, or has an inf or nan: its norm is scale
+        return scale
+    t /= scale
+    return scale * np.sqrt(np.dot(t, t))
+
+
+def _numpy_gs_pass(w, V, h):
+    """ One classical Gram-Schmidt pass, as _gs_pass, through numpy.
+
+    V^H w is computed as conj(V^T conj(w)): V.T is a view, while V.conj().T
+    would copy V.
+    """
+    tmp = (V.T @ w.conj()).conj()
+    h += tmp
+    w -= V @ tmp
+
+
+def dgks_gs_numpy(w, V, h):
+    """ Orthonormalization using classical Gram-Schmidt, with a second pass
+    when the DGKS criterion shows that the first one lost orthogonality.
+
+    Same algorithm, parameters and returns as dgks_gs, with all the BLAS
+    calls through numpy instead of scipy.
+    """
+    h[:] = 0
+    before = nrm2(w)
+
+    _numpy_gs_pass(w, V, h)
+    after = nrm2(w)
+    # DGKS criterion: a second pass only if the first one lost orthogonality
+    if after > M_SQRT1_2 * before:
+        return after, False
+
+    _numpy_gs_pass(w, V, h)
+    beta = nrm2(w)
+    return beta, not beta > M_SQRT1_2 * after
+
+
+DEFAULT_ORTHONORMALIZER = dgks_gs_numpy
