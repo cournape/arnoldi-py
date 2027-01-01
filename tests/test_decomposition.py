@@ -21,15 +21,10 @@ DTYPES = [
     np.complex64,
 ]
 
-# Tracks the dtypes not supported yet: the orthonormalizers reject real dtypes
-_REAL_NOT_SUPPORTED = pytest.mark.xfail(
-    raises=ValueError, strict=True, reason="real dtypes not supported yet",
-)
-
 ALL_DTYPES = [
     *DTYPES,
-    pytest.param(np.float64, marks=_REAL_NOT_SUPPORTED),
-    pytest.param(np.float32, marks=_REAL_NOT_SUPPORTED),
+    np.float64,
+    np.float32,
 ]
 
 norm = np.linalg.norm

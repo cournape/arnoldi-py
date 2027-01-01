@@ -1,11 +1,17 @@
+import math
+
 import numpy as np
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
-from arnoldi._ortho import dgks_gs, dgks_mgs, double_gs
+from arnoldi._ortho import dgks_gs, dgks_gs_numpy, dgks_mgs, double_gs, nrm2
+
+from .strategies import vectors
 
 norm = np.linalg.norm
 
-ORTHONORMALIZERS = [dgks_mgs, dgks_gs, double_gs]
+ORTHONORMALIZERS = [dgks_mgs, dgks_gs, double_gs, dgks_gs_numpy]
 
 # (rtol, atol) per dtype
 TOLERANCES = {
@@ -144,3 +150,65 @@ class TestOrthonormalizers:
         assert np.asarray(beta).dtype == np.finfo(dtype).dtype
         assert w.dtype == dtype
         assert h.dtype == dtype
+
+
+### Extreme scales
+#
+# w at a scale 2^k where its squares overflow or underflow: a norm computed as
+# sqrt(sum |w_i|^2), e.g. np.linalg.norm, breaks there, not nrm2.
+
+EXTREME_SCALES = [
+    *[(np.complex64, k) for k in (-80, -70, 70, 120)],
+    *[(np.complex128, k) for k in (-900, -550, 550, 1000)],
+]
+
+
+@pytest.mark.parametrize("orthonormalize", ORTHONORMALIZERS)
+@pytest.mark.parametrize("dtype, k", EXTREME_SCALES)
+def test_extreme_scales(orthonormalize, dtype, k):
+    ## Given
+    rng = np.random.default_rng(0)
+    n, j = 50, 10
+    _, atol = TOLERANCES[np.dtype(dtype)]
+
+    V = random_basis(n, j, dtype, rng)
+    w = random_vector(n, dtype, rng) * 2.0 ** k
+    h = np.zeros(j, dtype=dtype)
+
+    ## When
+    beta, breakdown = orthonormalize(w, V, h)
+
+    ## Then: w / beta is orthonormal to V
+    assert not breakdown
+    q = w / beta
+    np.testing.assert_allclose(norm(q), 1, rtol=atol)
+    np.testing.assert_allclose(V.conj().T @ q, 0, atol=atol)
+
+
+### nrm2
+
+NRM2_DTYPES = [np.float32, np.float64, np.complex64, np.complex128]
+
+
+@pytest.mark.parametrize("dtype", NRM2_DTYPES)
+@given(data=st.data())
+def test_nrm2_accuracy(dtype, data):
+    ## Given
+    w = data.draw(vectors(dtype))
+    info = np.finfo(dtype)
+    # Accurate, and does not overflow or underflow in its computations
+    expected = math.hypot(*w.real.tolist(), *w.imag.tolist())
+
+    ## When
+    with np.errstate(under="ignore"):
+        actual = nrm2(w)
+
+    ## Then
+    assert actual.dtype == info.dtype
+    error = abs(float(actual) - expected)
+    if expected > float(info.max):
+        # At the overflow threshold, rounding may go either way
+        assert actual == np.inf or error <= 2 * info.eps * expected
+    else:
+        # To the subnormal spacing for subnormal norms
+        assert error <= 2 * info.eps * expected + info.smallest_subnormal
