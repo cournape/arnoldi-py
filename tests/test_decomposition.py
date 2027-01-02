@@ -16,12 +16,7 @@ from .common import (
 )
 from .strategies import arnoldi_inputs, diagonal_eigenproblems, eigenproblems
 
-DTYPES = [
-    np.complex128,
-    np.complex64,
-]
-
-ALL_DTYPES = [*DTYPES, np.float64, np.float32]
+DTYPES = [np.complex128, np.complex64, np.float64, np.float32]
 
 norm = np.linalg.norm
 
@@ -63,7 +58,7 @@ def _random_with_eigenvector_e1(n, dtype, rng=None):
 
 
 class TestArnoldiDecompositionFunction:
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_invariant_simple(self, dtype):
         ## Given
         n = 10
@@ -80,7 +75,7 @@ class TestArnoldiDecompositionFunction:
         ## Then
         assert_invariants(A, Va, Ha, n_iter)
 
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_max_dim_support(self, dtype):
         ## Given
         n = 10
@@ -100,7 +95,7 @@ class TestArnoldiDecompositionFunction:
         assert Ha.shape == (max_dim+1, max_dim)
         assert_invariants(A, Va, Ha, n_iter)
 
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_converge_first_iteration(self, dtype):
         # v0 is an eigenvector computed by eigs, accurate up to rounding
         # errors. After the first step, the part of A v0 outside span(v0) is
@@ -130,7 +125,7 @@ class TestArnoldiDecompositionFunction:
         assert abs(Hm[1, 0]) <= atol * norm(A.toarray())
         assert_invariants(A, Vm, Hm, n_iter)
 
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_breakdown_on_exact_eigenvector(self, dtype):
         ## Given
         n = 10
@@ -149,7 +144,7 @@ class TestArnoldiDecompositionFunction:
         assert Hm[1, 0] == 0
         assert_invariants(A, Vm, Hm, n_iter)
 
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_restart_on_breakdown(self, dtype):
         ## Given
         n = 10
@@ -172,7 +167,7 @@ class TestArnoldiDecompositionFunction:
         assert_invariants(A, Vm, Hm, n_iter)
 
     @pytest.mark.parametrize("scale", [1e-9, 1e9])
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_breakdown_is_scale_invariant(self, dtype, scale):
         # The breakdown test only compares norms before and after each
         # Gram-Schmidt pass, so that the scale of A does not matter: no
@@ -201,7 +196,7 @@ class TestArnoldiDecompositionFunction:
         assert H[n_iter_eigenvector, n_iter_eigenvector - 1] == 0
         assert_invariants(A, V, H, n_iter_eigenvector)
 
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_restart_on_breakdown_whole_space(self, dtype):
         ## Given
         n = 5
@@ -248,7 +243,7 @@ def _astype(inputs, dtype):
     return problem.astype(dtype), v0.astype(dtype), m
 
 
-@pytest.mark.parametrize("dtype", ALL_DTYPES)
+@pytest.mark.parametrize("dtype", DTYPES)
 class TestArnoldiDecompositionProperties:
     @given(
         inputs=arnoldi_inputs(eigenproblems(

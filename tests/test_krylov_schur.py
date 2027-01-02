@@ -10,9 +10,20 @@ from .common import random_unitary_matrix
 
 norm = np.linalg.norm
 
-DTYPES = [np.complex64, np.complex128]
-# For the tests on real matrices
-ALL_DTYPES = [np.float32, np.float64, *DTYPES]
+REAL_DTYPES = [np.float32, np.float64]
+COMPLEX_DTYPES = [np.complex64, np.complex128]
+DTYPES = [*REAL_DTYPES, *COMPLEX_DTYPES]
+
+
+def _normal_matrix(n, dtype, rng):
+    """ Dense normal matrix in dtype, with a generic spectrum for that dtype:
+    complex eigenvalues for complex dtypes, real ones for real dtypes.
+    """
+    if np.dtype(dtype).kind == "c":
+        return random_unitary_matrix(n, rng=rng).astype(dtype)
+    rng = np.random.default_rng(rng)
+    Q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+    return (Q @ np.diag(rng.standard_normal(n)) @ Q.T).astype(dtype)
 
 
 def _assert_partial_schur(A, Q, T):
@@ -31,7 +42,7 @@ def _assert_partial_schur(A, Q, T):
 
 
 class TestPartialSchur:
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_mark10(self, dtype):
         ## Given
         A = mark(10).astype(dtype)
@@ -47,7 +58,7 @@ class TestPartialSchur:
         ## Then
         _assert_partial_schur(A, Q, T)
 
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_simple_diagonal(self, dtype):
         # Test a simple orthonormally projected diagonal matrix
 
@@ -74,7 +85,7 @@ class TestPartialSchur:
     @pytest.mark.parametrize("dtype", DTYPES)
     def test_v0(self, dtype):
         ## Given
-        A = random_unitary_matrix(50, rng=0).astype(dtype)
+        A = _normal_matrix(50, dtype, rng=0)
         k = 3
         m = 12
         # Not normalized: partial_schur normalizes it
@@ -97,7 +108,7 @@ class TestPartialSchur:
     @pytest.mark.parametrize("dtype", DTYPES)
     def test_matvec_count(self, dtype):
         ## Given
-        A = random_unitary_matrix(50, rng=0).astype(dtype)
+        A = _normal_matrix(50, dtype, rng=0)
         k = 3
         m = 12
 
@@ -122,7 +133,7 @@ class TestPartialSchur:
         assert np.all(history.restarts <= history.total_restarts)
         assert np.all(history.matvecs <= history.total_matvecs)
 
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_v0_unwanted_eigenvector(self, dtype):
         ## Given
         # v0 is an eigenvector: the Krylov space is invariant from the first
@@ -139,7 +150,7 @@ class TestPartialSchur:
         tol = _assert_partial_schur(A, Q, T)
         np.testing.assert_allclose(np.diag(T), [50, 49, 48], atol=tol)
 
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_v0_invariant_subspace(self, dtype):
         ## Given
         # v0 is in a 2-dimensional invariant subspace, smaller than max_dim
@@ -155,7 +166,7 @@ class TestPartialSchur:
         tol = _assert_partial_schur(A, Q, T)
         np.testing.assert_allclose(np.diag(T), [50, 49, 48, 47], atol=tol)
 
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_small_eigenvalues_with_large_tol(self, dtype):
         # Regression test. partial_schur used to pass tol to the Arnoldi
         # steps, to decide when the new vector A v_j is in the span of the
@@ -253,7 +264,10 @@ class TestWhichMode:
         # eigenvalue
         np.testing.assert_allclose(np.diag(T), expected, atol=tol)
 
-    @pytest.mark.parametrize("dtype", DTYPES)
+    # Complex only: a real matrix cannot have this generic spectrum, not
+    # symmetric about the real axis. Real matrices with complex pairs are
+    # covered by TestRealArithmetic
+    @pytest.mark.parametrize("dtype", COMPLEX_DTYPES)
     @pytest.mark.parametrize("which", ["LM", "LR", "LI", "SM", "SR", "SI"])
     def test_random_unitary(self, dtype, which):
         # Complex, generic spectrum: every mode has a well-defined wanted set.
@@ -266,7 +280,7 @@ class TestWhichMode:
 
     # LI and SI are left out: with a real spectrum, every eigenvalue ties on
     # the imaginary part, so the wanted set is not defined
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     @pytest.mark.parametrize("which", ["LM", "LR", "SM", "SR"])
     def test_diagonal(self, dtype, which):
         # Real spectrum 1..n: the smallest magnitude eigenvalues are on its
@@ -275,8 +289,6 @@ class TestWhichMode:
 
         self._check_partial_schur(A, k=3, m=20, which=which)
 
-
-REAL_DTYPES = [np.float32, np.float64]
 
 def _real_matrix(reals, pairs, seed=0):
     """ Real normal matrix Q D Q^T, with D block diagonal: the given real
