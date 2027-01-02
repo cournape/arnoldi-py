@@ -1,3 +1,4 @@
+import argparse
 import os.path
 import sys
 import time
@@ -10,14 +11,20 @@ from arnoldi import partial_schur
 HERE = os.path.dirname(__file__)
 sys.path.insert(0, HERE)
 
-from utils import WHICH_TO_SORT, MatvecCounter, find_best_matching, load_suitesparse_mat
+from utils import (
+    WHICH_TO_SORT,
+    MatvecCounter,
+    add_complex_argument,
+    as_working_dtype,
+    find_best_matching,
+    load_suitesparse_mat,
+)
 
 NEV = 6
 NVC = 20
 TOL = 1e-8
 WHICH = "LR"
 MAX_RESTARTS = 40_000
-DTYPE = np.complex128
 
 
 def run_partial_schur(A, nev, nvc, which):
@@ -67,10 +74,16 @@ def run_arpack(A, nev, nvc, which):
 
 
 def main():
-    path = sys.argv[1]
+    parser = argparse.ArgumentParser(
+        description="Benchmark partial_schur against ARPACK on a SuiteSparse matrix."
+    )
+    parser.add_argument("mat_file", help="Path to the .mat file (SuiteSparse format)")
+    add_complex_argument(parser)
+    args = parser.parse_args()
+    path = args.mat_file
 
-    A = load_suitesparse_mat(path)
-    A = A.astype(DTYPE)
+    # Both solvers use the dtype of the matrix, or complex128 with --complex
+    A = as_working_dtype(load_suitesparse_mat(path), args.complex)
 
     n = A.shape[0]
     nnz = A.nnz

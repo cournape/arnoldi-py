@@ -23,8 +23,6 @@ import argparse
 import os.path
 import sys
 
-import numpy as np
-
 HERE = os.path.dirname(__file__)
 sys.path.insert(0, HERE)
 
@@ -32,8 +30,11 @@ from utils import (
     WHICH_TO_SORT_SLEPC,
     ConvergenceTracker,
     EigensolverParameters,
+    add_complex_argument,
     arnoldi_py_eig,
+    as_working_dtype,
     assert_allclose_conjugate,
+    check_slepc_dtype,
     find_best_matching,
     load_suitesparse_mat,
     print_residuals,
@@ -67,6 +68,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--p", type=int, default=None, help="P value in Krylov-Schur (unused)"
     )
+    add_complex_argument(parser)
     return parser.parse_args(clean)
 
 
@@ -75,7 +77,10 @@ def main():
 
     # ── Load matrix ─────────────────────────────────────────────
     A = load_suitesparse_mat(args.mat_file)
-    A = A.astype(np.complex128)
+    # Both solvers use the dtype of the matrix, or complex128 with --complex,
+    # if the PETSc/SLEPc build supports it
+    A = as_working_dtype(A, args.complex)
+    check_slepc_dtype(A, args.complex)
     m, n = A.shape
     nnz  = A.nnz
 
