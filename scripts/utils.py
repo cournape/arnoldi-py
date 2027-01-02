@@ -2,7 +2,6 @@ import dataclasses
 import time
 
 import numpy as np
-import scipy.io
 import scipy.sparse as sp
 from petsc4py import PETSc
 from scipy.optimize import linear_sum_assignment
@@ -10,6 +9,9 @@ from scipy.sparse.linalg import LinearOperator, eigs
 from slepc4py import SLEPc
 
 from arnoldi import partial_schur
+# Re-exported for the scripts: reads MAT files up to v7.3, with h5py only
+# needed for v7.3 files
+from mat_io import load_suitesparse_mat  # noqa: F401
 from arnoldi._utils import arg_largest_imag, arg_largest_magnitude, arg_largest_real
 
 PETSc.Log.begin()
@@ -193,23 +195,6 @@ def find_best_matching(a, b):
 
     # Check that matched pairs are close
     return a[row_ind], b[col_ind]
-
-
-def load_suitesparse_mat(path: str) -> sp.csr_matrix:
-    """
-    Load a SuiteSparse MATLAB .mat file.
-    """
-    data = scipy.io.loadmat(path, squeeze_me=False)
-
-    # Try the SuiteSparse struct layout first
-    prob = data.get("Problem")
-    if prob is not None:
-        # prob is a (1,1) structured array; the matrix lives at field 'A'
-        A = prob[0, 0]["A"]
-        if sp.issparse(A):
-            return A.tocsr()
-
-    raise ValueError(f"No sparse matrix found in {path!r}")
 
 
 def compute_residuals(A, vals, vecs):
