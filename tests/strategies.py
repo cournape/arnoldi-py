@@ -38,8 +38,14 @@ number) and a seed; numpy draws the values from that seed. This is fast, and
 failures shrink to small, readable structures (e.g. n=3, a double eigenvalue)
 rather than to arbitrary floats.
 
-Everything is generated in complex128: use Eigenproblem.astype to get the
-working precision. Every argument may be a value or a strategy.
+Real problems: with real=True, A is real, and each distinct eigenvalue is
+either real or a complex conjugate pair. A pair of multiplicity k takes 2k
+dimensions, so that the dimension is then sum(counts) plus the multiplicities
+of the pairs. Real problems can be rounded to any dtype, complex ones only to
+complex dtypes.
+
+Everything is generated in double precision: use Eigenproblem.astype to get
+the working precision. Every argument may be a value or a strategy.
 """
 import dataclasses
 
@@ -63,11 +69,38 @@ def _rng(draw):
     return np.random.default_rng(draw(_SEEDS))
 
 
-def _unitary_matrix(n, rng):
-    Z = rng.standard_normal((n, n)) + 1j * rng.standard_normal((n, n))
+def _unitary_matrix(n, rng, real=False):
+    """ Random unitary matrix, or orthogonal one if real. """
+    Z = rng.standard_normal((n, n))
+    if not real:
+        Z = Z + 1j * rng.standard_normal((n, n))
     Q, R = np.linalg.qr(Z)
-    # Fix the phases, so that Q is uniformly distributed (Haar measure)
+    # Fix the phases (signs if real), so that Q is uniformly distributed (Haar
+    # measure)
     return Q * (np.diag(R) / np.abs(np.diag(R)))
+
+
+def _real_block_diagonal(eigenvalues):
+    """ Real block diagonal B with the given spectrum, and its eigenvectors P.
+
+    eigenvalues: real ones, and pairs as consecutive (a + ib, a - ib), b > 0.
+    Each pair is the 2x2 block [[a, b], [-b, a]], of eigenvectors
+    [1, i] / sqrt(2) and [1, -i] / sqrt(2).
+    """
+    n = len(eigenvalues)
+    B = np.zeros((n, n))
+    P = np.eye(n, dtype=_DTYPE)
+    i = 0
+    while i < n:
+        a, b = eigenvalues[i].real, eigenvalues[i].imag
+        if b == 0:
+            B[i, i] = a
+            i += 1
+        else:
+            B[i:i+2, i:i+2] = [[a, b], [-b, a]]
+            P[i:i+2, i:i+2] = np.array([[1, 1], [1j, -1j]]) / np.sqrt(2)
+            i += 2
+    return B, P
 
 
 ### Building blocks
@@ -113,7 +146,8 @@ def _draw_counts(draw, multiplicities):
 
 
 @st.composite
-def spectra(draw, counts, *, hermitian=False, spread=DEFAULT_SPREAD):
+def spectra(draw, counts, *, hermitian=False, real=False,
+            spread=DEFAULT_SPREAD):
     """ Eigenvalues, the i-th distinct one repeated counts[i] times.
 
     Parameters
@@ -123,6 +157,11 @@ def spectra(draw, counts, *, hermitian=False, spread=DEFAULT_SPREAD):
     hermitian : bool
         If True, the eigenvalues are real, of random signs. With spread 1,
         there are at most 2 distinct ones: +1 and -1.
+    real : bool
+        If True, the spectrum of a real matrix: each distinct eigenvalue is
+        real, or a pair (a + ib, a - ib), b > 0, whose members are both
+        repeated counts[i] times, as consecutive pairs. Shrinks towards real
+        eigenvalues.
     spread : float >= 1
         Ratio of the largest to the smallest magnitude of the eigenvalues.
         The magnitudes are log-uniformly distributed in [1, spread], with both
@@ -130,40 +169,58 @@ def spectra(draw, counts, *, hermitian=False, spread=DEFAULT_SPREAD):
 
     Returns
     -------
-    eigenvalues : ndarray of shape (sum(counts),)
+    eigenvalues : ndarray of shape (sum(counts),), plus the multiplicities of
+        the pairs if real
     """
     counts = list(_draw(draw, counts))
     hermitian = _draw(draw, hermitian)
+    real = _draw(draw, real)
     spread = _draw(draw, spread)
     if not counts or min(counts) < 1:
         raise ValueError(f"counts must be a non empty list of ints >= 1, got {counts}")
+    k = len(counts)
+    if real and not hermitian:
+        is_pair = np.array(draw(st.lists(st.booleans(), min_size=k, max_size=k)))
+    else:
+        is_pair = np.zeros(k, dtype=bool)
     rng = _rng(draw)
 
-    k = len(counts)
     magnitudes = 10.0 ** rng.uniform(0, np.log10(spread), k)
     if k > 1:
         magnitudes[0], magnitudes[-1] = 1, spread
 
     if hermitian:
         phases = rng.choice([-1, 1], k)
+    elif real:
+        # Real eigenvalues of random signs, and pairs in the upper half plane
+        phases = np.where(
+            is_pair, np.exp(1j * np.pi * rng.uniform(size=k)),
+            rng.choice([-1, 1], k),
+        )
     else:
         phases = np.exp(2j * np.pi * rng.uniform(size=k))
 
     distinct = magnitudes * phases
     # The distinct eigenvalues must be distinct: rejects collisions, e.g. a
     # Hermitian spectrum of spread 1 has at most 2 distinct eigenvalues, +1
-    # and -1
+    # and -1. A pair must not be real, e.g. a phase of exactly 0
     assume(len(np.unique(distinct)) == k)
-    return np.repeat(distinct, counts).astype(_DTYPE)
+    assume(np.all(distinct[is_pair].imag > 0))
+
+    blocks = [
+        np.tile([z, z.conjugate()], c) if pair else np.repeat(z, c)
+        for z, c, pair in zip(distinct, counts, is_pair)
+    ]
+    return np.concatenate(blocks).astype(_DTYPE)
 
 
 @st.composite
-def transforms(draw, n, *, cond=1.0):
+def transforms(draw, n, *, cond=1.0, real=False):
     """ Invertible transform X of dimension n, of condition number cond.
 
-    X = U diag(s) W^H, with U, W random unitary matrices, and s geometrically
-    distributed in [1, cond]. The inverse is computed from the same factors,
-    so that it is exact up to rounding: no matrix inversion.
+    X = U diag(s) W^H, with U, W random unitary matrices (orthogonal if real),
+    and s geometrically distributed in [1, cond]. The inverse is computed from
+    the same factors, so that it is exact up to rounding: no matrix inversion.
 
     Returns
     -------
@@ -172,13 +229,14 @@ def transforms(draw, n, *, cond=1.0):
     """
     n = _draw(draw, n)
     cond = _draw(draw, cond)
+    real = _draw(draw, real)
     rng = _rng(draw)
 
-    U = _unitary_matrix(n, rng)
+    U = _unitary_matrix(n, rng, real)
     if cond == 1:
         return U, U.conj().T
 
-    W = _unitary_matrix(n, rng)
+    W = _unitary_matrix(n, rng, real)
     s = np.geomspace(1, cond, n)
     X = (U * s) @ W.conj().T
     X_inv = (W / s) @ U.conj().T
@@ -186,11 +244,15 @@ def transforms(draw, n, *, cond=1.0):
 
 
 @st.composite
-def unit_vectors(draw, n):
-    """ Random complex vector of norm 1, e.g. Arnoldi start vector. """
+def unit_vectors(draw, n, *, real=False):
+    """ Random vector of norm 1, complex or real, e.g. Arnoldi start vector.
+    """
     n = _draw(draw, n)
+    real = _draw(draw, real)
     rng = _rng(draw)
-    v = rng.standard_normal(n) + 1j * rng.standard_normal(n)
+    v = rng.standard_normal(n)
+    if not real:
+        v = v + 1j * rng.standard_normal(n)
     return v / np.linalg.norm(v)
 
 
@@ -253,16 +315,29 @@ class Eigenproblem:
     def n_distinct(self):
         return len(np.unique(self.eigenvalues))
 
+    @property
+    def real(self):
+        """ A is real: its eigenvalues are real, or conjugate pairs. """
+        return self.A.dtype.kind == "f"
+
     def astype(self, dtype):
-        """ The same eigenproblem, rounded to dtype. """
+        """ The same eigenproblem, rounded to dtype.
+
+        The eigenvalues and eigenvectors are rounded to the complex dtype of
+        the same precision, as they are complex for real A with pairs.
+        """
+        dtype = np.dtype(dtype)
+        if dtype.kind == "f" and not self.real:
+            raise ValueError(f"A complex eigenproblem cannot be {dtype}")
+        complex_dtype = np.result_type(dtype, np.complex64)
         return Eigenproblem(
-            self.A.astype(dtype), self.eigenvalues.astype(dtype),
-            self.X.astype(dtype), self.kind,
+            self.A.astype(dtype), self.eigenvalues.astype(complex_dtype),
+            self.X.astype(complex_dtype), self.kind,
         )
 
 
 @st.composite
-def eigenproblems(draw, *, hermitian, multiplicities, cond=1.0,
+def eigenproblems(draw, *, hermitian, multiplicities, cond=1.0, real=False,
                   spread=DEFAULT_SPREAD):
     """ Dense A = X diag(eigenvalues) X^{-1} with a known spectrum.
 
@@ -281,18 +356,32 @@ def eigenproblems(draw, *, hermitian, multiplicities, cond=1.0,
         Condition number of the eigenvectors X, for non Hermitian A only: A
         is normal if cond == 1, non normal otherwise. Ignored for Hermitian A,
         whose eigenvectors are unitary.
+    real : bool
+        If True, A is real (symmetric if Hermitian), with real eigenvalues
+        and conjugate pairs: see spectra. Use st.booleans() for a mix of
+        both.
     spread : float >= 1
         See spectra.
     """
     hermitian = _draw(draw, hermitian)
+    real = _draw(draw, real)
     counts = _draw_counts(draw, multiplicities)
-    n = sum(counts)
     cond = 1.0 if hermitian else _draw(draw, cond)
 
-    eigenvalues = draw(spectra(counts, hermitian=hermitian, spread=spread))
-    X, X_inv = draw(transforms(n, cond=cond))
+    eigenvalues = draw(spectra(
+        counts, hermitian=hermitian, real=real, spread=spread,
+    ))
+    n = len(eigenvalues)
+    X, X_inv = draw(transforms(n, cond=cond, real=real))
 
-    A = (X * eigenvalues) @ X_inv
+    if real:
+        # A = X B X^{-1}, B real block diagonal of eigenvectors P: A has
+        # eigenvectors X P
+        B, P = _real_block_diagonal(eigenvalues)
+        A = X @ B @ X_inv
+        X = X @ P
+    else:
+        A = (X * eigenvalues) @ X_inv
     if hermitian:
         # Exactly Hermitian, despite rounding
         A = (A + A.conj().T) / 2
@@ -305,8 +394,9 @@ def eigenproblems(draw, *, hermitian, multiplicities, cond=1.0,
 
 
 @st.composite
-def diagonal_eigenproblems(draw, *, multiplicities, spread=DEFAULT_SPREAD):
-    """ Diagonal A, with complex eigenvalues of the given multiplicities.
+def diagonal_eigenproblems(draw, *, multiplicities, real=False,
+                           spread=DEFAULT_SPREAD):
+    """ Diagonal A, with eigenvalues of the given multiplicities.
 
     Unlike a dense A = X D X^{-1}, the multiplicities stay exact once A is
     rounded to any precision.
@@ -315,15 +405,21 @@ def diagonal_eigenproblems(draw, *, multiplicities, spread=DEFAULT_SPREAD):
     ----------
     multiplicities : int or strategy
         See eigenproblems.
+    real : bool
+        If True, A is real block diagonal: each pair is a 2x2 block
+        [[a, b], [-b, a]]. The blocks of a repeated pair are identical, so
+        that multiplicities stay exact too. See spectra.
     spread : float >= 1
         See spectra.
     """
+    real = _draw(draw, real)
     counts = _draw_counts(draw, multiplicities)
-    eigenvalues = draw(spectra(counts, spread=spread))
-    n = len(eigenvalues)
-    return Eigenproblem(
-        np.diag(eigenvalues), eigenvalues, np.eye(n, dtype=_DTYPE), "diagonal",
-    )
+    eigenvalues = draw(spectra(counts, real=real, spread=spread))
+    if real:
+        A, X = _real_block_diagonal(eigenvalues)
+    else:
+        A, X = np.diag(eigenvalues), np.eye(len(eigenvalues), dtype=_DTYPE)
+    return Eigenproblem(A, eigenvalues, X, "diagonal")
 
 
 ### Inputs of Krylov methods
@@ -334,6 +430,6 @@ def arnoldi_inputs(draw, problems):
     random unit start vector, and a Krylov dimension m in [1, n].
     """
     problem = draw(problems)
-    v0 = draw(unit_vectors(problem.n))
+    v0 = draw(unit_vectors(problem.n, real=problem.real))
     m = draw(st.integers(1, problem.n))
     return problem, v0, m

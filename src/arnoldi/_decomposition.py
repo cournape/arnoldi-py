@@ -5,7 +5,7 @@ import numpy.linalg as nlin
 
 from ._errors import ArnoldiBreakdownError
 from ._ortho import DEFAULT_ORTHONORMALIZER
-from ._utils import arg_largest_magnitude, rand_normalized_vector
+from ._utils import arg_largest_magnitude, rand_normalized_vector, working_dtype
 
 norm = nlin.norm
 
@@ -52,6 +52,13 @@ def arnoldi_decompose(A, V, H, *, start_dim=0, max_dim=None,
         <= max_dim. The number of iterations actually run. Is lower than
         max_dim in case of a breakdown, and restart_on_breakdown is False
     """
+    dtype = working_dtype(A.dtype)
+    if V.dtype != dtype or H.dtype != dtype:
+        raise ValueError(
+            f"V and H must be {dtype} for A of dtype {A.dtype}, got V: "
+            f"{V.dtype}, H: {H.dtype}"
+        )
+
     if orthonormalize is None:
         orthonormalize = DEFAULT_ORTHONORMALIZER
 

@@ -2,15 +2,28 @@ import numpy as np
 import pytest
 import scipy as sp
 
-from arnoldi import Which, partial_schur
+from arnoldi import Callback, Which, partial_schur
 from arnoldi._matrices import mark
+from arnoldi._utils import _schur_eigvals
 
 from .common import random_unitary_matrix
 
 norm = np.linalg.norm
 
-# Complex only for now: real arithmetic is not supported yet
-DTYPES = [np.complex64, np.complex128]
+REAL_DTYPES = [np.float32, np.float64]
+COMPLEX_DTYPES = [np.complex64, np.complex128]
+DTYPES = [*REAL_DTYPES, *COMPLEX_DTYPES]
+
+
+def _normal_matrix(n, dtype, rng):
+    """ Dense normal matrix in dtype, with a generic spectrum for that dtype:
+    complex eigenvalues for complex dtypes, real ones for real dtypes.
+    """
+    if np.dtype(dtype).kind == "c":
+        return random_unitary_matrix(n, rng=rng).astype(dtype)
+    rng = np.random.default_rng(rng)
+    Q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+    return (Q @ np.diag(rng.standard_normal(n)) @ Q.T).astype(dtype)
 
 
 def _assert_partial_schur(A, Q, T):
@@ -28,8 +41,8 @@ def _assert_partial_schur(A, Q, T):
     return tol
 
 
-@pytest.mark.parametrize("dtype", DTYPES)
 class TestPartialSchur:
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_mark10(self, dtype):
         ## Given
         A = mark(10).astype(dtype)
@@ -45,6 +58,7 @@ class TestPartialSchur:
         ## Then
         _assert_partial_schur(A, Q, T)
 
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_simple_diagonal(self, dtype):
         # Test a simple orthonormally projected diagonal matrix
 
@@ -68,9 +82,10 @@ class TestPartialSchur:
         _assert_partial_schur(A, Q, T)
 
 
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_v0(self, dtype):
         ## Given
-        A = random_unitary_matrix(50, rng=0).astype(dtype)
+        A = _normal_matrix(50, dtype, rng=0)
         k = 3
         m = 12
         # Not normalized: partial_schur normalizes it
@@ -90,9 +105,10 @@ class TestPartialSchur:
         # The caller's array is not modified
         np.testing.assert_array_equal(v0, v0_copy)
 
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_matvec_count(self, dtype):
         ## Given
-        A = random_unitary_matrix(50, rng=0).astype(dtype)
+        A = _normal_matrix(50, dtype, rng=0)
         k = 3
         m = 12
 
@@ -117,6 +133,7 @@ class TestPartialSchur:
         assert np.all(history.restarts <= history.total_restarts)
         assert np.all(history.matvecs <= history.total_matvecs)
 
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_v0_unwanted_eigenvector(self, dtype):
         ## Given
         # v0 is an eigenvector: the Krylov space is invariant from the first
@@ -133,6 +150,7 @@ class TestPartialSchur:
         tol = _assert_partial_schur(A, Q, T)
         np.testing.assert_allclose(np.diag(T), [50, 49, 48], atol=tol)
 
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_v0_invariant_subspace(self, dtype):
         ## Given
         # v0 is in a 2-dimensional invariant subspace, smaller than max_dim
@@ -148,6 +166,7 @@ class TestPartialSchur:
         tol = _assert_partial_schur(A, Q, T)
         np.testing.assert_allclose(np.diag(T), [50, 49, 48, 47], atol=tol)
 
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_small_eigenvalues_with_large_tol(self, dtype):
         # Regression test. partial_schur used to pass tol to the Arnoldi
         # steps, to decide when the new vector A v_j is in the span of the
@@ -227,7 +246,6 @@ class TestRepeatedEigenvalues:
         assert n_copies == multiplicity
 
 
-@pytest.mark.parametrize("dtype", DTYPES)
 class TestWhichMode:
     """ Check that each which mode finds the wanted eigenvalues, in order. """
 
@@ -246,6 +264,10 @@ class TestWhichMode:
         # eigenvalue
         np.testing.assert_allclose(np.diag(T), expected, atol=tol)
 
+    # Complex only: a real matrix cannot have this generic spectrum, not
+    # symmetric about the real axis. Real matrices with complex pairs are
+    # covered by TestRealArithmetic
+    @pytest.mark.parametrize("dtype", COMPLEX_DTYPES)
     @pytest.mark.parametrize("which", ["LM", "LR", "LI", "SM", "SR", "SI"])
     def test_random_unitary(self, dtype, which):
         # Complex, generic spectrum: every mode has a well-defined wanted set.
@@ -258,6 +280,7 @@ class TestWhichMode:
 
     # LI and SI are left out: with a real spectrum, every eigenvalue ties on
     # the imaginary part, so the wanted set is not defined
+    @pytest.mark.parametrize("dtype", DTYPES)
     @pytest.mark.parametrize("which", ["LM", "LR", "SM", "SR"])
     def test_diagonal(self, dtype, which):
         # Real spectrum 1..n: the smallest magnitude eigenvalues are on its
@@ -265,3 +288,152 @@ class TestWhichMode:
         A = np.diag(np.arange(1.0, 201.0)).astype(dtype)
 
         self._check_partial_schur(A, k=3, m=20, which=which)
+
+
+def _real_matrix(reals, pairs, seed=0):
+    """ Real normal matrix Q D Q^T, with D block diagonal: the given real
+    eigenvalues, and a 2x2 block [[a, b], [-b, a]] per pair a +/- ib.
+    """
+    n = len(reals) + 2 * len(pairs)
+    D = np.zeros((n, n))
+    D[:len(reals), :len(reals)] = np.diag(reals)
+    for i, (a, b) in enumerate(pairs):
+        j = len(reals) + 2 * i
+        D[j:j+2, j:j+2] = [[a, b], [-b, a]]
+    rng = np.random.default_rng(seed)
+    Q, _ = np.linalg.qr(rng.standard_normal((n, n)))
+    return Q @ D @ Q.T
+
+
+# Wanted sets by magnitude: the pair +/-5i, 4.5, the pair 3 +/- 3i, the pair
+# +/-4i. By real part: 4.5, the pair 3 +/- 3i.
+_PAIRS = _real_matrix(
+    reals=[4.5, *np.linspace(-1, 1, 30)], pairs=[(0, 5), (3, 3), (0, 4)],
+)
+
+
+def _assert_real_partial_schur(A, Q, T):
+    """ Q, T are a real partial Schur decomposition of A: T is quasi upper
+    triangular, with each 2x2 block in LAPACK standard form [[a, b], [c, a]],
+    b * c < 0.
+    """
+    tol = _assert_partial_schur(A, Q, T)
+    eps = np.finfo(A.dtype).eps
+    k = Q.shape[1]
+    np.testing.assert_allclose(Q.T @ Q, np.eye(k), atol=10 * A.shape[0] * eps)
+
+    np.testing.assert_array_equal(np.tril(T, -2), 0)
+    starts = np.flatnonzero(np.diag(T, -1))
+    # 2x2 blocks do not overlap
+    assert np.all(np.diff(starts) > 1)
+    for i in starts:
+        assert T[i, i] == T[i+1, i+1]
+        assert T[i, i+1] * T[i+1, i] < 0
+    return tol
+
+
+@pytest.mark.parametrize("dtype", REAL_DTYPES)
+class TestRealArithmetic:
+    def test_real_spectrum(self, dtype):
+        # Real eigenvalues only: T is triangular
+        A = mark(10).astype(dtype)
+
+        Q, T, _ = partial_schur(A, 3, max_dim=20, which="LR", max_restarts=1000)
+
+        _assert_real_partial_schur(A, Q, T)
+        np.testing.assert_array_equal(np.diag(T, -1), 0)
+
+    @pytest.mark.parametrize("which, nev, size", [
+        ("LM", 1, 2),  # nev cuts the pair +/-5i
+        ("LM", 2, 2),
+        ("LM", 3, 3),
+        ("LM", 4, 5),  # nev cuts the pair 3 +/- 3i
+        ("LR", 1, 1),
+        ("LR", 2, 3),  # nev cuts the pair 3 +/- 3i
+        # As ARPACK, LI is on |Im|: the pairs +/-5i, +/-4i, 3 +/- 3i
+        ("LI", 2, 2),
+        ("LI", 3, 4),  # nev cuts the pair +/-4i
+    ])
+    def test_pairs_are_not_split(self, dtype, which, nev, size):
+        # As ARPACK, nev is increased by 1 when it would split a pair
+        ## Given
+        A = _PAIRS.astype(dtype)
+        eigvals = np.linalg.eigvals(_PAIRS)
+        sort_function = Which(which).sort_function_for(dtype)
+        expected = eigvals[sort_function(eigvals)[:size]]
+
+        ## When
+        Q, T, _ = partial_schur(A, nev, max_dim=20, which=which,
+                                max_restarts=1000)
+
+        ## Then
+        tol = _assert_real_partial_schur(A, Q, T)
+        assert T.shape == (size, size)
+        # Each found eigenvalue is an expected one, and conversely. Not
+        # sort_complex: real parts at rounding level would order them randomly
+        distances = np.abs(_schur_eigvals(T)[:, None] - expected[None, :])
+        assert np.all(distances.min(axis=0) <= tol)
+        assert np.all(distances.min(axis=1) <= tol)
+
+    @pytest.mark.parametrize("p", [None, *range(4, 12)])
+    def test_truncation_does_not_split_pairs(self, dtype, p):
+        # Splitting a pair at the truncation would break the Krylov-Schur
+        # relation A V_p = V_{p+1} H_p at the next restart
+        ## Given
+        A = _PAIRS.astype(dtype)
+        tol = np.sqrt(np.finfo(dtype).eps) * norm(A, 2)
+
+        class CheckRelation(Callback):
+            def on_arnoldi_start(self, restart, A_, V, H, start_dim, max_dim):
+                assert V.dtype == H.dtype == A.dtype
+                k = start_dim
+                np.testing.assert_allclose(
+                    A @ V[:, :k], V[:, :k+1] @ H[:k+1, :k], atol=tol
+                )
+
+        ## When/Then
+        partial_schur(A, 4, max_dim=12, p=p, max_restarts=1000,
+                      callback=CheckRelation())
+
+    def test_fixed_p_does_not_drift(self, dtype):
+        # Keeping a pair at the truncation moves p by 1 for that restart
+        # only: it should not carry over to the next restarts
+        ## Given
+        rng = np.random.default_rng(0)
+        n, p = 400, 13
+        A = (rng.standard_normal((n, n)) / np.sqrt(n)
+             + np.diag(np.linspace(0, 3, n))).astype(dtype)
+        start_dims = []
+
+        class RecordStartDim(Callback):
+            def on_arnoldi_start(self, restart, A_, V, H, start_dim, max_dim):
+                start_dims.append(start_dim)
+
+        ## When
+        partial_schur(A, 6, max_dim=20, p=p, max_restarts=1000,
+                      callback=RecordStartDim(), v0=rng.standard_normal(n))
+
+        ## Then
+        assert set(start_dims[1:]) <= {p - 1, p, p + 1}
+
+    def test_pairs_converge_together(self, dtype):
+        ## Given
+        A = _PAIRS.astype(dtype)
+
+        ## When
+        # The pair +/-5i, 4.5, and the pair 3 +/- 3i. A small Krylov space,
+        # for convergence over several restarts: in complex arithmetic, the
+        # members of the pair +/-5i converge at different restarts
+        Q, T, history = partial_schur(A, 5, max_dim=8, max_restarts=1000)
+
+        ## Then
+        _assert_real_partial_schur(A, Q, T)
+        assert history.restarts[0] == history.restarts[1]
+        assert history.restarts[3] == history.restarts[4]
+
+    def test_complex_v0(self, dtype):
+        A = _PAIRS.astype(dtype)
+        v0 = np.ones(A.shape[0], dtype=np.complex128)
+
+        with pytest.raises(ValueError, match="v0 must be real"):
+            partial_schur(A, 2, v0=v0)

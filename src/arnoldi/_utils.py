@@ -5,6 +5,34 @@ from scipy.linalg import schur
 from scipy.linalg.lapack import ctrexc, dtrexc, strexc, ztrexc
 
 
+def working_dtype(dtype):
+    """ The dtype of the computations for a matrix of the given dtype.
+
+    As scipy's ARPACK wrapper: float32, float64, complex64 and complex128 are
+    kept, other dtypes that can be cast to float64 (e.g. integers) give
+    float64, and the rest raise a ValueError.
+    """
+    dtype = np.dtype(dtype)
+    if dtype.char in "fdFD":
+        return dtype
+    if np.can_cast(dtype, np.float64):
+        return np.dtype(np.float64)
+    raise ValueError(
+        f"Unsupported dtype {dtype}: expected float32, float64, complex64 or "
+        "complex128"
+    )
+
+
+def to_complex(A):
+    """ A converted to the complex dtype of its precision, e.g. complex64 for
+    float32 A, for the algorithms that only support complex arithmetic.
+    """
+    dtype = np.promote_types(working_dtype(A.dtype), np.complex64)
+    if A.dtype == dtype:
+        return A
+    return A.astype(dtype)
+
+
 def rand_normalized_vector(n, dtype=np.float64):
     """ Create a random normalized vector
     """
@@ -42,6 +70,17 @@ def arg_smallest_imag(x):
     return np.argsort(np.imag(x), kind="stable")
 
 
+# In real arithmetic, as ARPACK (dsortc): LI and SI sort on the magnitude of
+# the imaginary part, so that the members of a conjugate pair are equally
+# wanted
+def arg_largest_abs_imag(x):
+    return np.argsort(-np.abs(np.imag(x)), kind="stable")
+
+
+def arg_smallest_abs_imag(x):
+    return np.argsort(np.abs(np.imag(x)), kind="stable")
+
+
 class Which(enum.Enum):
     """ Which eigenvalues to compute, using ARPACK/scipy naming.
 
@@ -60,6 +99,12 @@ class Which(enum.Enum):
     def sort_function(self):
         return _WHICH_TO_SORT_FUNCTION[self]
 
+    def sort_function_for(self, dtype):
+        """ The sort function for computations in the given dtype. """
+        if np.dtype(dtype).kind == "f":
+            return _REAL_WHICH_TO_SORT_FUNCTION.get(self, self.sort_function)
+        return self.sort_function
+
 
 _WHICH_TO_SORT_FUNCTION = {
     Which.LARGEST_MAGNITUDE: arg_largest_magnitude,
@@ -68,6 +113,11 @@ _WHICH_TO_SORT_FUNCTION = {
     Which.SMALLEST_MAGNITUDE: arg_smallest_magnitude,
     Which.SMALLEST_REAL: arg_smallest_real,
     Which.SMALLEST_IMAG: arg_smallest_imag,
+}
+
+_REAL_WHICH_TO_SORT_FUNCTION = {
+    Which.LARGEST_IMAG: arg_largest_abs_imag,
+    Which.SMALLEST_IMAG: arg_smallest_abs_imag,
 }
 
 

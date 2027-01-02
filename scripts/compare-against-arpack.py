@@ -14,8 +14,10 @@ sys.path.insert(0, HERE)
 from utils import (
     WHICH_TO_SORT,
     EigensolverParameters,
+    add_complex_argument,
     arnoldi_py_eig,
     arpack_eig,
+    as_working_dtype,
     assert_allclose_conjugate,
     find_best_matching,
     load_suitesparse_mat,
@@ -86,6 +88,7 @@ def main():
         help="Which eigenvalues to target: LM (largest magnitude) "
         "or LR (largest real part). Default: LM",
     )
+    add_complex_argument(parser)
     args = parser.parse_args()
 
     nev = args.nev
@@ -95,19 +98,14 @@ def main():
     sort_function = WHICH_TO_SORT[which]
     p = args.p
 
-    if p is None:
-        p = nev + 7
-
     # Load and prepare the matrix
     A_raw = load_suitesparse_mat(args.mat_file)
     n = A_raw.shape[0]
     nnz = A_raw.nnz
-    # Convert to complex128 for a fair comparison: partial_schur only supports
-    # complex types, so we cast both solvers to the same dtype.
-    A = A_raw.astype(np.complex128)
+    # Both solvers use the dtype of the matrix, or complex128 with --complex
+    A = as_working_dtype(A_raw, args.complex)
 
     parameters = EigensolverParameters.from_cli_args(args, n)
-    parameters.p = p
     print(f"Matrix: {args.mat_file}")
     print(f"  shape={n}x{n}, nnz={nnz}, dtype={A.dtype}")
     print(parameters)

@@ -10,17 +10,18 @@ import csv
 import sys
 from pathlib import Path
 
-import numpy as np
-
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 
 from utils import (
     ConvergenceTracker,
     EigensolverParameters,
+    add_complex_argument,
     arnoldi_py_eig,
     arpack_eig,
+    as_working_dtype,
     assert_allclose_conjugate,
+    check_slepc_dtype,
     find_best_matching,
     load_suitesparse_mat,
     print_residuals,
@@ -41,6 +42,7 @@ def main():
         "--p-mode", choices=["static", "dynamic", "both"], default="static",
         help="Whether to run krylov-schur with static p, dynamic p (p=None), or both (default: static)",
     )
+    add_complex_argument(parser)
 
     args = parser.parse_args()
 
@@ -81,7 +83,10 @@ def main():
     A_raw = load_suitesparse_mat(args.mat_file)
     n = A_raw.shape[0]
     nnz = A_raw.nnz
-    A = A_raw.astype(np.complex128)
+    # All solvers use the dtype of the matrix, or complex128 with --complex,
+    # if the PETSc/SLEPc build supports it: checked before any solve
+    A = as_working_dtype(A_raw, args.complex)
+    check_slepc_dtype(A, args.complex)
     print(f"Matrix: {args.mat_file}")
     print(f"  shape={n}x{n}, nnz={nnz}, dtype={A.dtype}")
 

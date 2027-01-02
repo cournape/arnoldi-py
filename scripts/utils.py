@@ -77,6 +77,59 @@ def _snapshot_events() -> dict[str, int]:
     return snapshot
 
 
+def add_complex_argument(parser):
+    """ Add the --complex option: solve in complex arithmetic, whatever the
+    dtype of the matrix. By default, the dtype of the matrix is kept.
+    """
+    parser.add_argument(
+        "--complex", action="store_true",
+        help="Convert the matrix to complex128, to solve in complex "
+             "arithmetic (default: the dtype of the matrix)",
+    )
+
+
+def as_working_dtype(A, force_complex):
+    """ A converted to complex128 if force_complex, A as is otherwise. """
+    return A.astype(np.complex128) if force_complex else A
+
+
+def check_slepc_dtype(A, force_complex):
+    """ Raise SystemExit if SLEPc cannot solve A in the dtype the other
+    solvers use.
+
+    PETSc, hence SLEPc, is built for either real or complex scalars:
+
+    - a real build cannot solve a complex matrix, nor in complex arithmetic
+      (--complex)
+    - a complex build would solve a real matrix in complex arithmetic, while
+      the other solvers use real arithmetic: not comparable, unless --complex
+      is given, so that all solvers use complex arithmetic
+
+    A is the matrix after as_working_dtype.
+    """
+    scalar_type = np.dtype(PETSc.ScalarType)
+    if scalar_type.kind == "f":
+        if force_complex:
+            raise SystemExit(
+                f"SLEPc is built with real scalars ({scalar_type}): --complex "
+                "is not supported. Use a complex build of PETSc/SLEPc."
+            )
+        if np.iscomplexobj(A):
+            raise SystemExit(
+                f"SLEPc is built with real scalars ({scalar_type}), and the "
+                f"matrix is complex ({A.dtype}). Use a complex build of "
+                "PETSc/SLEPc."
+            )
+    elif not np.iscomplexobj(A):
+        raise SystemExit(
+            f"SLEPc is built with complex scalars ({scalar_type}), and the "
+            f"matrix is real ({A.dtype}): SLEPc would solve in complex "
+            "arithmetic, the other solvers in real arithmetic. Pass --complex "
+            "to solve in complex arithmetic with all of them, or use a real "
+            "build of PETSc/SLEPc."
+        )
+
+
 @dataclasses.dataclass
 class EigensolverParameters:
     nev: int = 6
@@ -397,6 +450,13 @@ def solve_largest_real(
 
 
 def slepc_eig(A, parameters: EigensolverParameters, tracker):
+    # The caller checks with check_slepc_dtype first, for an early error
+    # message: this is a guard against a silent conversion to ScalarType
+    if np.iscomplexobj(A) != (np.dtype(PETSc.ScalarType).kind == "c"):
+        raise ValueError(
+            f"A is {A.dtype}, SLEPc is built for {PETSc.ScalarType}: see "
+            "check_slepc_dtype"
+        )
     comm = PETSc.COMM_WORLD
     A_petsc = scipy_csr_to_petsc(A, comm)
     A_shell, mv_ctx = wrap_with_matvec_counter(A_petsc)

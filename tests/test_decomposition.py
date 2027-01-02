@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 import scipy.sparse as sp
-from hypothesis import given
+from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from arnoldi._decomposition import RitzDecomposition, arnoldi_decompose
@@ -16,16 +16,7 @@ from .common import (
 )
 from .strategies import arnoldi_inputs, diagonal_eigenproblems, eigenproblems
 
-DTYPES = [
-    np.complex128,
-    np.complex64,
-]
-
-ALL_DTYPES = [
-    *DTYPES,
-    np.float64,
-    np.float32,
-]
+DTYPES = [np.complex128, np.complex64, np.float64, np.float32]
 
 norm = np.linalg.norm
 
@@ -36,6 +27,13 @@ def sort_by_criteria(x):
 
 def inject_noise(A):
     A[:] = np.random.randn(*A.shape)
+
+
+def _as_dtype(x, dtype):
+    """ x in dtype, x being real for real dtypes, e.g. a real eigenvector
+    computed in complex arithmetic.
+    """
+    return (x.real if np.dtype(dtype).kind == "f" else x).astype(dtype)
 
 
 def _arnoldi_arrays(v0, m):
@@ -60,7 +58,7 @@ def _random_with_eigenvector_e1(n, dtype, rng=None):
 
 
 class TestArnoldiDecompositionFunction:
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_invariant_simple(self, dtype):
         ## Given
         n = 10
@@ -77,7 +75,7 @@ class TestArnoldiDecompositionFunction:
         ## Then
         assert_invariants(A, Va, Ha, n_iter)
 
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_max_dim_support(self, dtype):
         ## Given
         n = 10
@@ -97,7 +95,7 @@ class TestArnoldiDecompositionFunction:
         assert Ha.shape == (max_dim+1, max_dim)
         assert_invariants(A, Va, Ha, n_iter)
 
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_converge_first_iteration(self, dtype):
         # v0 is an eigenvector computed by eigs, accurate up to rounding
         # errors. After the first step, the part of A v0 outside span(v0) is
@@ -115,7 +113,7 @@ class TestArnoldiDecompositionFunction:
 
         # the Arnoldi decomposition is initialized with an eigenvector
         _, r_vecs = sp.linalg.eigs(A)
-        V, H = _arnoldi_arrays(r_vecs[:, 0].astype(dtype), m)
+        V, H = _arnoldi_arrays(_as_dtype(r_vecs[:, 0], dtype), m)
 
         ## When
         Vm, Hm, n_iter = arnoldi_decompose(A, V, H)
@@ -127,7 +125,7 @@ class TestArnoldiDecompositionFunction:
         assert abs(Hm[1, 0]) <= atol * norm(A.toarray())
         assert_invariants(A, Vm, Hm, n_iter)
 
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_breakdown_on_exact_eigenvector(self, dtype):
         ## Given
         n = 10
@@ -146,7 +144,7 @@ class TestArnoldiDecompositionFunction:
         assert Hm[1, 0] == 0
         assert_invariants(A, Vm, Hm, n_iter)
 
-    @pytest.mark.parametrize("dtype", ALL_DTYPES)
+    @pytest.mark.parametrize("dtype", DTYPES)
     def test_restart_on_breakdown(self, dtype):
         ## Given
         n = 10
@@ -219,9 +217,29 @@ class TestArnoldiDecompositionFunction:
         assert_invariants(A, Vm, Hm, n_iter)
 
 
+class TestArnoldiDecompositionDtypes:
+    """ A gives the dtype of the computation: V and H must have it. """
+
+    def test_unsupported_dtype(self):
+        ## Given
+        n = m = 4
+        A = np.eye(n, dtype=object)
+        V = np.zeros((n, m+1))
+        H = np.zeros((m+1, m))
+
+        ## When/Then
+        with pytest.raises(ValueError, match="Unsupported dtype"):
+            arnoldi_decompose(A, V, H)
+
+
 def _astype(inputs, dtype):
-    """ arnoldi_inputs, rounded to the working precision dtype. """
+    """ arnoldi_inputs, rounded to the working precision dtype.
+
+    The strategies draw real and complex problems: complex ones are skipped
+    for real dtypes, while real ones are also solved in complex arithmetic.
+    """
     problem, v0, m = inputs
+    assume(problem.real or np.dtype(dtype).kind == "c")
     return problem.astype(dtype), v0.astype(dtype), m
 
 
@@ -230,6 +248,7 @@ class TestArnoldiDecompositionProperties:
     @given(
         inputs=arnoldi_inputs(eigenproblems(
             hermitian=st.booleans(), multiplicities=1, cond=st.floats(1, 1e3),
+            real=st.booleans(),
         )),
         restart_on_breakdown=st.booleans(),
     )
@@ -239,6 +258,7 @@ class TestArnoldiDecompositionProperties:
     @given(
         inputs=arnoldi_inputs(eigenproblems(
             hermitian=st.booleans(), multiplicities=3, cond=st.floats(1, 1e3),
+            real=st.booleans(),
         )),
         restart_on_breakdown=st.booleans(),
     )
@@ -271,6 +291,7 @@ class TestArnoldiDecompositionProperties:
     @given(inputs=arnoldi_inputs(diagonal_eigenproblems(
         # 1 or 2 distinct eigenvalues, each of multiplicity 1 to 8
         multiplicities=st.lists(st.integers(1, 8), min_size=1, max_size=2),
+        real=st.booleans(),
     )))
     def test_few_distinct_eigenvalues(self, dtype, inputs):
         # When A (diagonalizable) has d distinct eigenvalues, the Krylov space
@@ -286,6 +307,18 @@ class TestArnoldiDecompositionProperties:
         ## Given
         problem, v0, m = _astype(inputs, dtype)
         d = problem.n_distinct
+        # A pair is 2 distinct eigenvalues, e.g. a pair and a real eigenvalue
+        # are 3. The bound only holds for 1 or 2: from 3, rounding errors are
+        # amplified by close eigenvalues, in complex arithmetic as well
+        assume(d <= 2)
+        # Nor does it hold when v0 is nearly deficient in an eigenspace: the
+        # Krylov vector along it is then mostly rounding errors. Real start
+        # vectors are more often so: a real component is below epsilon with
+        # probability ~ epsilon, a complex one ~ epsilon^2
+        coefficients = np.linalg.solve(problem.X, v0)
+        for eigenvalue in np.unique(problem.eigenvalues):
+            in_eigenspace = problem.eigenvalues == eigenvalue
+            assume(norm(coefficients[in_eigenspace]) >= 1e-2)
 
         ## When
         V, H, n_iter = arnoldi_decompose(problem.A, *_arnoldi_arrays(v0, m))
@@ -297,7 +330,7 @@ class TestArnoldiDecompositionProperties:
             assert abs(H[d, d-1]) <= bound
 
     @given(inputs=arnoldi_inputs(eigenproblems(
-        hermitian=True, multiplicities=3,
+        hermitian=True, multiplicities=3, real=st.booleans(),
     )))
     def test_hermitian_is_tridiagonal(self, dtype, inputs):
         # For a Hermitian A, H_m = V_m^H A V_m is Hermitian, hence tridiagonal:
@@ -321,6 +354,7 @@ class TestArnoldiDecompositionProperties:
     @given(
         inputs=arnoldi_inputs(eigenproblems(
             hermitian=st.booleans(), multiplicities=3, cond=st.floats(1, 1e3),
+            real=st.booleans(),
         )),
         exponent=st.integers(-20, 20),
     )
@@ -365,10 +399,10 @@ class TestEigenValues:
         # Eigenvalue Problems, 2nd edition.
 
         ## Given
-        A = mark(10)
+        dtype = np.complex128
+        A = mark(10).astype(dtype)
         n = A.shape[0]
         k = 2
-        dtype = np.complex128
 
         ## When
         V, H = _arnoldi_arrays(rand_normalized_vector(n, dtype), m)
@@ -391,7 +425,7 @@ class TestRitzDecomposition:
 
         V, H = _arnoldi_arrays(rand_normalized_vector(n, dtype), m)
 
-        V, H, _ = arnoldi_decompose(A, V, H)
+        V, H, _ = arnoldi_decompose(A.astype(dtype), V, H)
         return RitzDecomposition.from_v_and_h(V, H, k, sort_function=sort_function)
 
     @pytest.mark.parametrize(
@@ -442,12 +476,12 @@ class TestRitzDecomposition:
     def test_max_dim(self):
         # Ensure max_dim is correctly implemented in RitzDecomposition
         ## Given
-        A = mark(10)
+        dtype = np.complex128
+        A = mark(10).astype(dtype)
         n = A.shape[0]
         m = 20
         k = 2
         max_dim = m - 5
-        dtype = np.complex128
 
         ## When
         V, H = _arnoldi_arrays(rand_normalized_vector(n, dtype), m)
