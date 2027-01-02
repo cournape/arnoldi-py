@@ -27,12 +27,11 @@ A = sp.random_array((1_000, 1_000), density=0.01, rng=0, format="csr")
 K = 5
 
 # Partial Schur form A Q = Q T, for the K eigenvalues of largest real part
-Q, T, history = partial_schur(A, K, max_dim=20, which="LR")
-print(f"Converged in {history.total_matvecs} matvecs")
+result = partial_schur(A, K, max_dim=20, which="LR")
+print(f"Converged in {result.n_matvecs} matvecs")
 
 # Convert the Schur form into eigenpairs
-vals, S = np.linalg.eig(T)
-vecs = Q @ S
+vals, vecs = result.extract_eigenpairs()
 for val, vec in zip(vals, vecs.T):
     residual = np.linalg.norm(A @ vec - val * vec)
     print(f"eigenvalue {val:.6f}, residual {residual:.2e}")
@@ -103,7 +102,9 @@ For a first 1.0 release:
   - ~~[ ] implement locking~~ less needed for KS -> post 1.0
 - [ ] Simple to add
   - [x] rng explicit pass + tests that ensure no implied randomness (full reproducibility)
-  - [ ] rethink the history tracking API + use result class
+  - [x] use result class (PartialSchurResult), with the converged part
+  available on non-convergence (HasNotConverged)
+  - [ ] rethink the history tracking API
   - [ ] use arpack convergence tracking instead of our own by default
   - ~~[ ] LinearOperator support -> enable SHIFT/Inverse mode (S* and sigma
   support)~~ LinearOperator not needed, and we will make an ARPACK-compatible

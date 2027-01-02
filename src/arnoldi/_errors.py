@@ -3,6 +3,23 @@ class ArnoldiError(RuntimeError):
     """
 
 
+class HasNotConverged(ArnoldiError):
+    """ partial_schur did not converge within max_restarts.
+
+    Attributes
+    ----------
+    result : PartialSchurResult
+        Result class containing the converged Schur form.
+    """
+    def __init__(self, message, result):
+        super().__init__(message)
+        self.result = result
+
+    def __reduce__(self):
+        # For pickling, e.g. when raised in a worker process
+        return type(self), (str(self), self.result)
+
+
 class ArnoldiBreakdownError(ArnoldiError):
     """ The Arnoldi basis could not be extended after a breakdown.
 

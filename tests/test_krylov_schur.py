@@ -4,7 +4,14 @@ import numpy as np
 import pytest
 import scipy as sp
 
-from arnoldi import Callback, Which, partial_schur
+from arnoldi import (
+    ArnoldiError,
+    Callback,
+    HasNotConverged,
+    PartialSchurResult,
+    Which,
+    partial_schur,
+)
 from arnoldi._matrices import mark
 from arnoldi._utils import _schur_eigvals
 
@@ -53,9 +60,10 @@ class TestPartialSchur:
         max_restarts = 1000
 
         ## When
-        Q, T, _ = partial_schur(
+        result = partial_schur(
             A, k, max_dim=m, which="LR", max_restarts=max_restarts
         )
+        Q, T = result.Q, result.T
 
         ## Then
         _assert_partial_schur(A, Q, T)
@@ -76,9 +84,10 @@ class TestPartialSchur:
         max_restarts = 1000
 
         ## When
-        Q, T, _ = partial_schur(
+        result = partial_schur(
             A, k, max_dim=m, which="LR", max_restarts=max_restarts
         )
+        Q, T = result.Q, result.T
 
         ## Then
         _assert_partial_schur(A, Q, T)
@@ -95,8 +104,10 @@ class TestPartialSchur:
         v0_copy = v0.copy()
 
         ## When
-        Q1, T1, _ = partial_schur(A, k, max_dim=m, v0=v0)
-        Q2, T2, _ = partial_schur(A, k, max_dim=m, v0=v0)
+        result = partial_schur(A, k, max_dim=m, v0=v0)
+        Q1, T1 = result.Q, result.T
+        result = partial_schur(A, k, max_dim=m, v0=v0)
+        Q2, T2 = result.Q, result.T
 
         ## Then
         _assert_partial_schur(A, Q1, T1)
@@ -124,16 +135,12 @@ class TestPartialSchur:
         op = sp.sparse.linalg.LinearOperator(A.shape, matvec=matvec, dtype=A.dtype)
 
         ## When
-        _, _, history = partial_schur(op, k, max_dim=m, v0=np.ones(A.shape[0]))
+        result = partial_schur(op, k, max_dim=m, v0=np.ones(A.shape[0]))
 
         ## Then
-        assert history.total_matvecs == n_matvecs
+        assert result.n_matvecs == n_matvecs
         # Several restarts, so the count is not just the first Arnoldi run
-        assert history.total_restarts > 1
-        # Each eigenvalue converged at some restart, at most at the last one
-        assert np.all(history.restarts >= 1)
-        assert np.all(history.restarts <= history.total_restarts)
-        assert np.all(history.matvecs <= history.total_matvecs)
+        assert result.n_restarts > 1
 
     @pytest.mark.parametrize("dtype", DTYPES)
     def test_v0_unwanted_eigenvector(self, dtype):
@@ -146,7 +153,8 @@ class TestPartialSchur:
         v0[0] = 1
 
         ## When
-        Q, T, _ = partial_schur(A, 3, max_dim=12, v0=v0)
+        result = partial_schur(A, 3, max_dim=12, v0=v0)
+        Q, T = result.Q, result.T
 
         ## Then
         tol = _assert_partial_schur(A, Q, T)
@@ -162,7 +170,8 @@ class TestPartialSchur:
         v0[:2] = 1
 
         ## When
-        Q, T, _ = partial_schur(A, 4, max_dim=6, which="LR", v0=v0)
+        result = partial_schur(A, 4, max_dim=6, which="LR", v0=v0)
+        Q, T = result.Q, result.T
 
         ## Then
         tol = _assert_partial_schur(A, Q, T)
@@ -200,9 +209,10 @@ class TestPartialSchur:
         v0 = rng.standard_normal(n)
 
         ## When
-        _, T, _ = partial_schur(
+        result = partial_schur(
             A, 3, max_dim=10, which="LR", stopping_criterion=tol, v0=v0,
         )
+        T = result.T
 
         ## Then
         # Converged as requested: relative error <= tol on each eigenvalue
@@ -240,7 +250,8 @@ class TestRepeatedEigenvalues:
         k = multiplicity + 1
 
         ## When
-        _, T, _ = partial_schur(A, k, max_dim=10, v0=v0, max_restarts=1000)
+        result = partial_schur(A, k, max_dim=10, v0=v0, max_restarts=1000)
+        T = result.T
 
         ## Then
         found = np.diag(T)
@@ -257,7 +268,8 @@ class TestWhichMode:
         expected = eigvals[Which(which).sort_function(eigvals)[:k]]
 
         ## When
-        Q, T, _ = partial_schur(A, k, max_dim=m, which=which, max_restarts=1000)
+        result = partial_schur(A, k, max_dim=m, which=which, max_restarts=1000)
+        Q, T = result.Q, result.T
 
         ## Then
         tol = _assert_partial_schur(A, Q, T)
@@ -340,7 +352,8 @@ class TestRealArithmetic:
         # Real eigenvalues only: T is triangular
         A = mark(10).astype(dtype)
 
-        Q, T, _ = partial_schur(A, 3, max_dim=20, which="LR", max_restarts=1000)
+        result = partial_schur(A, 3, max_dim=20, which="LR", max_restarts=1000)
+        Q, T = result.Q, result.T
 
         _assert_real_partial_schur(A, Q, T)
         np.testing.assert_array_equal(np.diag(T, -1), 0)
@@ -365,8 +378,9 @@ class TestRealArithmetic:
         expected = eigvals[sort_function(eigvals)[:size]]
 
         ## When
-        Q, T, _ = partial_schur(A, nev, max_dim=20, which=which,
+        result = partial_schur(A, nev, max_dim=20, which=which,
                                 max_restarts=1000)
+        Q, T = result.Q, result.T
 
         ## Then
         tol = _assert_real_partial_schur(A, Q, T)
@@ -421,17 +435,31 @@ class TestRealArithmetic:
     def test_pairs_converge_together(self, dtype):
         ## Given
         A = _PAIRS.astype(dtype)
+        pair_errors = []
+
+        class RecordPairErrors(Callback):
+            def on_restart_end(self, restart, n_conv, ritz_values, errors):
+                # A pair: nonreal Ritz value followed by its conjugate
+                for i in range(len(ritz_values) - 1):
+                    if (ritz_values[i].imag > 0
+                            and ritz_values[i + 1] == ritz_values[i].conj()):
+                        pair_errors.append((errors[i], errors[i + 1]))
 
         ## When
         # The pair +/-5i, 4.5, and the pair 3 +/- 3i. A small Krylov space,
         # for convergence over several restarts: in complex arithmetic, the
         # members of the pair +/-5i converge at different restarts
-        Q, T, history = partial_schur(A, 5, max_dim=8, max_restarts=1000)
+        result = partial_schur(
+            A, 5, max_dim=8, max_restarts=1000, callback=RecordPairErrors()
+        )
+        Q, T = result.Q, result.T
 
         ## Then
         _assert_real_partial_schur(A, Q, T)
-        assert history.restarts[0] == history.restarts[1]
-        assert history.restarts[3] == history.restarts[4]
+        # Both members of a pair have the same error: they converge together
+        assert len(pair_errors) > 1
+        for first, second in pair_errors:
+            assert first == second
 
     def test_complex_v0(self, dtype):
         A = _PAIRS.astype(dtype)
@@ -474,25 +502,86 @@ class TestConvergenceFloor:
         ## When
         with warnings.catch_warnings():
             warnings.simplefilter("error", RuntimeWarning)
-            Q, T, history = partial_schur(
+            result = partial_schur(
                 A, 1, max_dim=6, which="SM", v0=v0, rng=0
             )
+            Q, T = result.Q, result.T
 
         ## Then
         tol = _assert_partial_schur(A, Q, T)
         np.testing.assert_allclose(np.diag(T), 0, atol=tol)
-        assert history.restarts[0] == 1
+        assert result.n_restarts == 1
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+class TestNotConverged:
+    def test_partial_result(self, dtype):
+        # The 4 isolated eigenvalues converge in a few restarts. The other
+        # requested ones never do, whatever the number of restarts: their
+        # errors are set to inf
+        ## Given
+        n = 100
+        A = np.diag(np.r_[500, 400, 300, 200, np.arange(1.0, n - 3)])
+        A = A.astype(dtype)
+        max_restarts = 20
+
+        class NeverBelow150(Callback):
+            def on_convergence_check(self, restart, A, ritz_values, beta_m,
+                                     q_m):
+                errors = super().on_convergence_check(
+                    restart, A, ritz_values, beta_m, q_m
+                )
+                return np.where(np.abs(ritz_values) < 150, np.inf, errors)
+
+        ## When
+        try:
+            partial_schur(
+                A, 6, max_dim=12, max_restarts=max_restarts,
+                callback=NeverBelow150(), rng=0,
+            )
+        except ArnoldiError as e:
+            error = e
+        else:
+            pytest.fail("partial_schur did not raise")
+
+        ## Then
+        assert isinstance(error, HasNotConverged)
+        assert str(error) == (
+            f"4 of 6 Schur vectors converged after {max_restarts} restarts"
+        )
+        result = error.result
+        assert isinstance(result, PartialSchurResult)
+        assert not result.has_converged
+        assert result.n_converged == 4
+        assert result.nev == 6
+        assert result.n_restarts == max_restarts
+        assert result.n_matvecs > 0
+
+        # The converged part is a partial Schur form of A
+        Q, T = result.Q, result.T
+        assert Q.shape == (n, 4)
+        assert T.shape == (4, 4)
+        assert Q.dtype == T.dtype == dtype
+        eps = np.finfo(dtype).eps
+        # Orthogonality is lost linearly with the number of restarts
+        np.testing.assert_allclose(Q.conj().T @ Q, np.eye(4), atol=n * eps)
+        tol = 10 * np.sqrt(eps) * norm(A, 2)
+        np.testing.assert_allclose(norm(A @ Q - Q @ T, axis=0), 0, atol=tol)
+
+        # And gives the 4 eigenpairs that converged, most wanted first
+        eigenvalues, eigenvectors = result.extract_eigenpairs()
+        np.testing.assert_allclose(eigenvalues, [500, 400, 300, 200], atol=tol)
+        residuals = norm(A @ eigenvectors - eigenvectors * eigenvalues, axis=0)
+        np.testing.assert_allclose(residuals, 0, atol=tol)
 
 
 def _assert_same_result(result, expected):
     """ partial_schur results are bitwise equal. """
-    (Q, T, history), (Q_e, T_e, history_e) = result, expected
-    np.testing.assert_array_equal(Q, Q_e)
-    np.testing.assert_array_equal(T, T_e)
-    np.testing.assert_array_equal(history.matvecs, history_e.matvecs)
-    np.testing.assert_array_equal(history.restarts, history_e.restarts)
-    assert history.total_matvecs == history_e.total_matvecs
-    assert history.total_restarts == history_e.total_restarts
+    np.testing.assert_array_equal(result.Q, expected.Q)
+    np.testing.assert_array_equal(result.T, expected.T)
+    assert result.n_converged == expected.n_converged
+    assert result.n_restarts == expected.n_restarts
+    assert result.n_matvecs == expected.n_matvecs
 
 
 

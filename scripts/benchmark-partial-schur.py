@@ -31,7 +31,7 @@ def run_partial_schur(A, nev, nvc, which):
     A = MatvecCounter(A)
     t0 = time.perf_counter()
 
-    Q, T, history = partial_schur(
+    result = partial_schur(
         A,
         nev,
         max_dim=nvc,
@@ -41,10 +41,9 @@ def run_partial_schur(A, nev, nvc, which):
     )
     elapsed = time.perf_counter() - t0
 
-    vals, S = np.linalg.eig(T)
-    vecs = Q @ S
+    vals, vecs = result.extract_eigenpairs()
 
-    n_iters = np.max(history.restarts)
+    n_iters = result.n_restarts
 
     return vals, vecs, A.matvecs, n_iters, elapsed
 

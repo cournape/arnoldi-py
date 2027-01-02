@@ -243,7 +243,7 @@ def arnoldi_py_eig(A, parameters: EigensolverParameters):
     A = MatvecCounter(A)
     t0 = time.perf_counter()
 
-    Q, T, history = partial_schur(
+    result = partial_schur(
         A,
         parameters.nev,
         max_dim=parameters.ncv,
@@ -255,16 +255,15 @@ def arnoldi_py_eig(A, parameters: EigensolverParameters):
     elapsed = time.perf_counter() - t0
 
     # Extract eigenpairs from the partial Schur form
-    vals, S = np.linalg.eig(T)
-    vecs = Q @ S
+    vals, vecs = result.extract_eigenpairs()
 
     idx = WHICH_TO_SORT[parameters.which](vals)
     vals = vals[idx]
     vecs = vecs[:, idx]
 
-    # FIXME: we are not using history.matvecs because the logic there is broken
+    # Counted by MatvecCounter, as for the other solvers
     matvecs = A.matvecs
-    n_iters = np.max(history.restarts)
+    n_iters = result.n_restarts
 
     return vals, vecs, Statistics(elapsed, A.dtype, matvecs, n_iters)
 
