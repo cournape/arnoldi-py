@@ -16,7 +16,8 @@ _MAX_BREAKDOWN_RETRIES = 5
 
 
 def arnoldi_decompose(A, V, H, *, start_dim=0, max_dim=None,
-                      orthonormalize=None, restart_on_breakdown=False):
+                      orthonormalize=None, restart_on_breakdown=False,
+                      rng=None):
     """Run the arnoldi decomposition for square matrix a of dimension n.
 
     Parameters
@@ -43,6 +44,12 @@ def arnoldi_decompose(A, V, H, *, start_dim=0, max_dim=None,
         block upper triangular, and the Ritz pairs of the invariant block
         are exact. If the basis already spans the whole space, the residual
         vector is set to 0.
+    rng : `numpy.random.Generator`, optional
+        Pseudorandom number generator state, for the random vectors of
+        restart_on_breakdown. When `rng` is None, a new
+        `numpy.random.Generator` is created using entropy from the operating
+        system. Types other than `numpy.random.Generator` are passed to
+        `numpy.random.default_rng` to instantiate a `Generator`.
 
     Returns
     -------
@@ -61,6 +68,7 @@ def arnoldi_decompose(A, V, H, *, start_dim=0, max_dim=None,
 
     if orthonormalize is None:
         orthonormalize = DEFAULT_ORTHONORMALIZER
+    rng = np.random.default_rng(rng)
 
     n = A.shape[0]
     m = V.shape[1] - 1
@@ -91,7 +99,7 @@ def arnoldi_decompose(A, V, H, *, start_dim=0, max_dim=None,
             # direction. Even at the last column, the residual vector must be
             # a valid basis vector: Krylov-Schur restarts from it.
             H[j + 1, j] = 0
-            _extend_basis(w, V[:, :j+1], orthonormalize)
+            _extend_basis(w, V[:, :j+1], orthonormalize, rng)
         else:
             H[j + 1, j] = beta
             w /= beta
@@ -99,8 +107,9 @@ def arnoldi_decompose(A, V, H, *, start_dim=0, max_dim=None,
     return V[:, :max_dim+1], H[:max_dim+1, :max_dim], max_dim
 
 
-def _extend_basis(w, V, orthonormalize):
-    """ Set w to a random unit vector orthogonal to the orthonormal basis V.
+def _extend_basis(w, V, orthonormalize, rng):
+    """ Set w to a random unit vector orthogonal to the orthonormal basis V,
+    drawn from the Generator rng.
 
     If V already spans the whole space, set w to 0 instead.
     """
@@ -111,7 +120,7 @@ def _extend_basis(w, V, orthonormalize):
 
     h = np.empty(j, dtype=V.dtype)
     for _ in range(_MAX_BREAKDOWN_RETRIES):
-        w[:] = rand_normalized_vector(n, V.dtype)
+        w[:] = rand_normalized_vector(n, V.dtype, rng)
         beta, breakdown = orthonormalize(w, V, h)
         if not breakdown:
             w /= beta

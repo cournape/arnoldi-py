@@ -26,7 +26,8 @@ class History:
         return self.matvecs.shape[0]
 
 
-def naive_explicit_restarts(A, m=None, *, stopping_criterion=None, max_restarts=10):
+def naive_explicit_restarts(A, m=None, *, stopping_criterion=None, max_restarts=10,
+                            rng=None):
     if stopping_criterion is None:
         tol = np.sqrt(np.finfo(A.dtype).eps)
     else:
@@ -45,7 +46,8 @@ def naive_explicit_restarts(A, m=None, *, stopping_criterion=None, max_restarts=
     V = np.zeros((n, m+1), dtype)
     H = np.zeros((m+1, m), dtype)
 
-    v0 = rand_normalized_vector(n).astype(dtype)
+    rng = np.random.default_rng(rng)
+    v0 = rand_normalized_vector(n, dtype, rng)
     for i in range(max_restarts):
         V[:, 0] = v0
         V, H, _ = arnoldi_decompose(A, V, H)
@@ -79,7 +81,7 @@ def mgs(basis, w, tol):
 
 def explicit_restarts_with_deflation(
     A, nev, *, max_dim=None, stopping_criterion=None, max_restarts=100,
-    sort_function=None,
+    sort_function=None, rng=None,
 ):
     if stopping_criterion is None:
         tol = np.sqrt(np.finfo(A.dtype).eps)
@@ -109,8 +111,9 @@ def explicit_restarts_with_deflation(
     eivals = np.zeros(nev, dtype=dtype)
     eivecs = np.zeros((n, nev), dtype=dtype)
 
+    rng = np.random.default_rng(rng)
     for k in range(nev):
-        v0 = rand_normalized_vector(n, dtype)
+        v0 = rand_normalized_vector(n, dtype, rng)
         mgs(V[:, :k], v0, tol)
         V[:, k] = v0
 

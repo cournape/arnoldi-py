@@ -1,8 +1,24 @@
+import contextlib
+
 import numpy as np
 import scipy.sparse as sp
 
 # Max retries for short tests
 MAX_RETRIES_SHORT = 3
+
+
+@contextlib.contextmanager
+def global_random_state_unused():
+    """ Fail if the block draws from numpy's global random state, e.g. with
+    np.random.randn: SPEC 7, randomness only comes from an explicit rng.
+    """
+    before = np.random.get_state()
+    yield
+    after = np.random.get_state()
+    # (bit generator name, keys, position, has_gauss, cached_gaussian)
+    assert after[0] == before[0]
+    np.testing.assert_array_equal(after[1], before[1])
+    assert after[2:] == before[2:], "numpy's global random state was used"
 
 # (rtol, atol) per dtype. The atol is also used as the invariant (breakdown)
 # tolerance of the decomposition in tests.
