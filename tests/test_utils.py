@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from arnoldi._utils import ordered_schur
+from arnoldi._utils import ordered_schur, rand_normalized_vector
 
 
 # Values taken from scipy.sparse.linalg ARPACK tests
@@ -84,3 +84,20 @@ class TestOrderedSchur:
 
         np.testing.assert_allclose(Q @ T @ Q.T.conj(), A, rtol=rtol, atol=atol)
         np.testing.assert_allclose(np.linalg.eigvals(T), r_eivals, rtol=rtol, atol=atol)
+
+
+@pytest.mark.parametrize(
+    "dtype", [np.float32, np.float64, np.complex64, np.complex128]
+)
+class TestRandNormalizedVector:
+    def test_unit_vector(self, dtype):
+        ## When
+        v = rand_normalized_vector(20, dtype, rng=0)
+
+        ## Then
+        assert v.dtype == dtype
+        assert v.shape == (20,)
+        np.testing.assert_allclose(np.linalg.norm(v), 1, rtol=1e-6)
+        if np.dtype(dtype).kind == "c":
+            # Complex: the imaginary part is random too
+            assert np.all(v.imag != 0)

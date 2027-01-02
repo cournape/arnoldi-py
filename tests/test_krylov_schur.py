@@ -6,7 +6,7 @@ from arnoldi import Callback, Which, partial_schur
 from arnoldi._matrices import mark
 from arnoldi._utils import _schur_eigvals
 
-from .common import random_unitary_matrix
+from .common import global_random_state_unused, random_unitary_matrix
 
 norm = np.linalg.norm
 
@@ -437,3 +437,57 @@ class TestRealArithmetic:
 
         with pytest.raises(ValueError, match="v0 must be real"):
             partial_schur(A, 2, v0=v0)
+
+
+def _assert_same_result(result, expected):
+    """ partial_schur results are bitwise equal. """
+    (Q, T, history), (Q_e, T_e, history_e) = result, expected
+    np.testing.assert_array_equal(Q, Q_e)
+    np.testing.assert_array_equal(T, T_e)
+    np.testing.assert_array_equal(history.matvecs, history_e.matvecs)
+    np.testing.assert_array_equal(history.restarts, history_e.restarts)
+    assert history.total_matvecs == history_e.total_matvecs
+    assert history.total_restarts == history_e.total_restarts
+
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+class TestRng:
+    # All the randomness comes from rng, never from numpy's global random
+    # state: a fixed rng gives the same result
+    def test_start_vector(self, dtype):
+        # Without v0, the start vector is drawn from rng
+        ## Given
+        A = _normal_matrix(50, dtype, rng=0)
+
+        ## When
+        with global_random_state_unused():
+            result = partial_schur(A, 3, max_dim=12, rng=0)
+            expected = partial_schur(A, 3, max_dim=12, rng=0)
+
+        ## Then
+        _assert_same_result(result, expected)
+
+    def test_breakdown(self, dtype):
+        # With v0, a breakdown still draws from rng: v0 is an eigenvector, so
+        # that the rest of the Krylov basis is made of random vectors
+        ## Given
+        n = 50
+        A = np.diag(np.arange(1.0, n + 1)).astype(dtype)
+        v0 = np.zeros(n)
+        v0[0] = 1
+
+        ## When
+        with global_random_state_unused():
+            result = partial_schur(A, 3, max_dim=12, v0=v0, rng=0)
+            expected = partial_schur(A, 3, max_dim=12, v0=v0, rng=0)
+
+        ## Then
+        _assert_same_result(result, expected)
+
+
+def test_global_random_state_unused_detects_use():
+    # The guard of TestRng fails on a draw from the global random state
+    ## When/Then
+    with pytest.raises(AssertionError), global_random_state_unused():
+        np.random.standard_normal()

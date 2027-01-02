@@ -33,10 +33,29 @@ def to_complex(A):
     return A.astype(dtype)
 
 
-def rand_normalized_vector(n, dtype=np.float64):
-    """ Create a random normalized vector
+def rand_normalized_vector(n, dtype=np.float64, rng=None):
+    """ Random vector of norm 1, drawn from rng.
+
+    Its components are standard normal: for complex dtypes, the real and
+    imaginary parts are independent standard normal.
+
+    Parameters
+    ----------
+    n : int
+        Size of the vector.
+    dtype : dtype
+        dtype of the vector.
+    rng : `numpy.random.Generator`, optional
+        Pseudorandom number generator state. When `rng` is None, a new
+        `numpy.random.Generator` is created using entropy from the operating
+        system. Types other than `numpy.random.Generator` are passed to
+        `numpy.random.default_rng` to instantiate a `Generator`.
     """
-    v = np.random.randn(n).astype(dtype)
+    rng = np.random.default_rng(rng)
+    v = rng.standard_normal(n)
+    if np.dtype(dtype).kind == "c":
+        v = v + 1j * rng.standard_normal(n)
+    v = v.astype(dtype)
     v /= np.linalg.norm(v)
 
     return v

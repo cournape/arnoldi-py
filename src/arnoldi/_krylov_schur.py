@@ -16,6 +16,7 @@ from ._utils import (
 def partial_schur(
     A, nev, *, max_dim=None, stopping_criterion=None, max_restarts=100,
     which="LM", p=None, orthonormalize=None, callback=None, v0=None,
+    rng=None,
 ):
     """ Compute a partial Schur decompositiokn using the Krylov-Schur algorithm
 
@@ -38,7 +39,17 @@ def partial_schur(
         the magnitude of the imaginary part, as ARPACK.
     v0 : ndarray of shape (n,), optional
         Starting vector of the Krylov space. It does not need to be
-        normalized. Defaults to a random vector.
+        normalized. Defaults to a random vector, drawn from rng.
+    rng : `numpy.random.Generator`, optional
+        Pseudorandom number generator state. When `rng` is None, a new
+        `numpy.random.Generator` is created using entropy from the operating
+        system. Types other than `numpy.random.Generator` are passed to
+        `numpy.random.default_rng` to instantiate a `Generator`.
+
+        It draws the starting vector when v0 is None, and the random vectors
+        that extend the Krylov basis after a breakdown (an invariant
+        subspace is found), even when v0 is given: pass both v0 and rng for
+        results that do not depend on the operating system entropy.
     """
     dtype = working_dtype(A.dtype)
     is_real = dtype.kind == "f"
@@ -97,8 +108,9 @@ def partial_schur(
     V = np.zeros((n, max_dim+1), dtype=dtype, order="F")
     H = np.zeros((max_dim+1, max_dim), dtype=dtype)
 
+    rng = np.random.default_rng(rng)
     if v0 is None:
-        v0 = rand_normalized_vector(n, dtype)
+        v0 = rand_normalized_vector(n, dtype, rng)
     else:
         if is_real and np.iscomplexobj(v0):
             raise ValueError("v0 must be real for real A")
@@ -122,7 +134,7 @@ def partial_schur(
         callback.on_arnoldi_start(restart, A, V, H, start_dim, max_dim)
         V_a, H_a, m = arnoldi_decompose(
             A, V, H, max_dim=max_dim, start_dim=start_dim,
-            orthonormalize=orthonormalize, restart_on_breakdown=True,
+            orthonormalize=orthonormalize, restart_on_breakdown=True, rng=rng,
         )
         # One matvec per new basis vector, for columns start_dim..m-1
         matvecs += m - start_dim

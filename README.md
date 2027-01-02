@@ -102,7 +102,7 @@ For a first 1.0 release:
   - [x] implement dynamic p
   - ~~[ ] implement locking~~ less needed for KS -> post 1.0
 - [ ] Simple to add
-  - [ ] rng explicit pass + tests that ensure no implied randomness (full reproducibility)
+  - [x] rng explicit pass + tests that ensure no implied randomness (full reproducibility)
   - [ ] rethink the history tracking API + use result class
   - [ ] use arpack convergence tracking instead of our own by default
   - ~~[ ] LinearOperator support -> enable SHIFT/Inverse mode (S* and sigma
