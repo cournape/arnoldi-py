@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 import pytest
 import scipy as sp
@@ -437,6 +439,49 @@ class TestRealArithmetic:
 
         with pytest.raises(ValueError, match="v0 must be real"):
             partial_schur(A, 2, v0=v0)
+
+
+
+@pytest.mark.parametrize("dtype", DTYPES)
+class TestConvergenceFloor:
+    # Small Ritz values are floored as in ARPACK
+    def test_errors(self, dtype):
+        ## Given
+        ritz_values = np.array([0, 1e-30, 2], dtype=np.complex128)
+        beta_m = np.finfo(dtype).dtype.type(1e-20)
+        q_m = np.ones(3, dtype=dtype)
+        eps23 = (np.finfo(dtype).eps / 2) ** (2 / 3)
+
+        ## When
+        with np.errstate(all="raise"):
+            errors = Callback().on_convergence_check(
+                0, None, ritz_values, beta_m, q_m
+            )
+
+        ## Then
+        np.testing.assert_allclose(
+            errors, [1e-20 / eps23, 1e-20 / eps23, 1e-20 / 2], rtol=1e-5
+        )
+
+    def test_zero_eigenvalue(self, dtype):
+        # The wanted Ritz value and its residual are 0
+        ## Given
+        n = 30
+        A = np.diag(np.r_[5.0, np.zeros(n - 1)]).astype(dtype)
+        v0 = np.zeros(n)
+        v0[:2] = 1
+
+        ## When
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", RuntimeWarning)
+            Q, T, history = partial_schur(
+                A, 1, max_dim=6, which="SM", v0=v0, rng=0
+            )
+
+        ## Then
+        tol = _assert_partial_schur(A, Q, T)
+        np.testing.assert_allclose(np.diag(T), 0, atol=tol)
+        assert history.restarts[0] == 1
 
 
 def _assert_same_result(result, expected):
