@@ -1,29 +1,9 @@
-import dataclasses
-
 import numpy as np
 
 from ._decomposition import RitzDecomposition, arnoldi_decompose
 from ._utils import arg_largest_magnitude, rand_normalized_vector, to_complex
 
 norm = np.linalg.norm
-
-
-@dataclasses.dataclass
-class History:
-    # Per wanted eigenvalue: matvecs and restarts when it first converged
-    matvecs: np.ndarray
-    restarts: np.ndarray
-    # Over the whole solve
-    total_matvecs: int = 0
-    total_restarts: int = 0
-
-    @classmethod
-    def from_k(cls, k):
-        return cls(np.zeros(k, np.int32), np.zeros(k, np.int32))
-
-    @property
-    def k(self):
-        return self.matvecs.shape[0]
 
 
 def naive_explicit_restarts(A, m=None, *, stopping_criterion=None, max_restarts=10,
@@ -106,8 +86,6 @@ def explicit_restarts_with_deflation(
     V = np.zeros((n, max_dim+1), dtype=dtype)
     H = np.zeros((max_dim+1, max_dim), dtype=dtype)
 
-    history = History.from_k(nev)
-
     eivals = np.zeros(nev, dtype=dtype)
     eivecs = np.zeros((n, nev), dtype=dtype)
 
@@ -127,8 +105,6 @@ def explicit_restarts_with_deflation(
                 happy_breakdown = True
             else:
                 happy_breakdown = False
-
-            matvecs = restart * (max_dim - k) + (m - k)
 
             V_k = V_a[:, k:]
             H_k = H_a[k:, k:]
@@ -155,9 +131,6 @@ def explicit_restarts_with_deflation(
 
                 eivals[k] = lambda_k
                 eivecs[:, k] = v_k
-
-                history.matvecs[k] = matvecs
-                history.restarts[k] = restart + 1
                 break
         else:
             raise ValueError(f"Could not converge for value {k}")
@@ -168,4 +141,4 @@ def explicit_restarts_with_deflation(
     # literature I reviewed.
     eivals, Y = np.linalg.eig(H[:nev, :nev])
     eivecs = V[:, :nev] @ Y
-    return eivals, eivecs, history
+    return eivals, eivecs

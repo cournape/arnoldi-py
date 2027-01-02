@@ -92,14 +92,14 @@ class TestExplicitRestartsWithDeflation:
         r_vals = eigs(A, k, which=which)[0]
 
         ## When
-        vals, vecs, history = explicit_restarts_with_deflation(
+        vals, vecs = explicit_restarts_with_deflation(
             A, k, max_dim=max_dim, stopping_criterion=tol, sort_function=sort_function,
             max_restarts=max_restarts,
         )
         residuals = norm(A @ vecs - vals * vecs, axis=0)
 
         ## Then
-        assert history.k == k
+        assert vals.shape == (k,)
         np.testing.assert_allclose(residuals, 0, rtol=1e-4, atol=1e-08)
         # Test we get the right eigenvalues according to sorting criteria
         # Note: ARPACK order for eigenvalues is undefined

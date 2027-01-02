@@ -2,8 +2,9 @@ import numpy as np
 
 from ._callbacks import Callback
 from ._decomposition import arnoldi_decompose
-from ._explicit_restarts import History
+from ._errors import HasNotConverged
 from ._ortho import DEFAULT_ORTHONORMALIZER
+from ._result import PartialSchurResult
 from ._utils import (
     Which,
     _schur_eigvals,
@@ -50,6 +51,16 @@ def partial_schur(
         that extend the Krylov basis after a breakdown (an invariant
         subspace is found), even when v0 is given: pass both v0 and rng for
         results that do not depend on the operating system entropy.
+
+    Returns
+    -------
+    result : PartialSchurResult
+        Result class containing the converged Schur form.
+
+    Raises
+    ------
+    HasNotConverged
+        If not all requested eigenvalues converged within max_restarts.
     """
     dtype = working_dtype(A.dtype)
     is_real = dtype.kind == "f"
@@ -124,7 +135,6 @@ def partial_schur(
         v0 /= v0_norm
     V[:, 0] = v0
 
-    history = History.from_k(nev)
     has_converged = False
 
     matvecs = 0
@@ -172,12 +182,6 @@ def partial_schur(
                 approximate_convergence, starts_pair
             )
 
-        for k in range(nev):
-            # restarts[k] == 0: k has not converged before
-            if approximate_convergence[k] <= tol and history.restarts[k] == 0:
-                history.matvecs[k] = matvecs
-                history.restarts[k] = restart + 1
-
         n_converged = 0
         for k in range(nev_a):
             if approximate_convergence[k] > tol:
@@ -224,16 +228,19 @@ def partial_schur(
 
         start_dim = p
 
-    history.total_matvecs = matvecs
-    history.total_restarts = restart + 1
+    n_restarts = restart + 1
 
+    # Truncation keeps at least the converged Schur vectors
+    result = PartialSchurResult(
+        V[:, :n_converged], H[:n_converged, :n_converged], n_converged, nev,
+        n_restarts, matvecs,
+    )
     if not has_converged:
-        raise ValueError("Has not converged !")
-    schur_vecs = V[:, :nev_a]
-    schur_mat = H[:nev_a, :nev_a]
-
-    # Note: returns same order as schur
-    return schur_vecs, schur_mat, history
+        raise HasNotConverged(
+            f"{n_converged} of {nev_a} Schur vectors converged after "
+            f"{max_restarts} restarts", result,
+        )
+    return result
 
 
 def _pair_errors(errors, starts_pair):
