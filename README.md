@@ -96,37 +96,57 @@ For a first 1.0 release:
   - [x] explicit restart support with deflation
   - [x] Krylov-schur method
   - [x] customizable orthonormalization
-- [ ] Try to reach parity w/ ARPACK within 2x speed/memory usage
+- [x] Try to reach parity w/ ARPACK within 2x speed/memory usage
   - [x] compare MGS vs double GS w/ DGKS vs others in terms of precision
   - [x] implement scenario loading from csv
   - [x] implement dynamic p
-  - [ ] implement locking
+  - ~~[ ] implement locking~~ less needed for KS -> post 1.0
+- [ ] Simple to add
+  - [ ] rng explicit pass + tests that ensure no implied randomness (full reproducibility)
+  - [ ] rethink the history tracking API + use result class
+  - [ ] use arpack convergence tracking instead of our own by default
+  - ~~[ ] LinearOperator support -> enable SHIFT/Inverse mode (S* and sigma
+  support)~~ LinearOperator not needed, and we will make an ARPACK-compatible
+  backend for scipy.sparse's eigs to get shift invert for free
+  - [x] handle happy breakdown in Krylov-Schur
+  - [x] Single precision
+  - [x] Real arithmetic support
 - [ ] Tracking capabilities
   - [x] callback setup to enable 1) tracking key operations and 2) track
   invariants
   - [ ] implement time spend tracking in our implementation / SLEPCs and
   profiling support for scipy eigs (ARPACK)
+- [ ] optimize for the case of Hermitian/symmetric matrices (Lanczos). A
+  hermitian=True flag on the existing solver gets most of the value. It should:
+  - use the sharper stopping test
+  - use eigh for the small projected problem (H made Hermitian), sorted with
+  the real-line which modes;
+  - return real eigenvalues and orthonormal vectors.
+- [ ] add support for generalized eigen problems
+- [ ] E2E matrix test suite + benchmark speed / memory usage against ARPACK
+  and SLEPC
+  - [ ] Establish tiers of matrices sets, over mode and dtype
+  - [ ] Reproduce performance ratios from 2025 paper ARPACK vs SLEPC
   - [ ] try alternative methods (e.g. FEAST) for cases SLEPC/ARPACK fail on
   (e.g. olm5000 LR nev >= 22)
-- [ ] Simple to add
-  - [ ] LinearOperator support -> enable SHIFT/Inverse mode (S* and sigma
-  support)
-  - [x] handle happy breakdown in Krylov-Schur
-  - [ ] Customizable convergence support + 2 implementations (currnet + mix
-  relative/absolute ala ArnoldiMethod)
-  - [ ] Single precision ?
+- [ ] Arpack emulation to be a swap-in replacement for scipy.sparse eigs/eigsh,
+  and pas the full test suite
+- [ ] remove obsolete code (ortho, explicit restarts, etc.)
 
 Post 1.0:
 
-- [ ] optimize for the case of Hermitian/symmetric matrices (Lanczos)
-- [ ] add support for shift-invert (arbitrary eigen values)
-- [ ] add support for general inverses problems
-- [ ] single precision support
+- [ ] investigate locking and which cases it helps / makes worse
+- [ ] tests for invariant subspsaces instead of eigenpairs
+- [ ] more extensive property tests for parts of the algorithms that have clear
+invariants
 - [ ] optimization:
   - [x] optimize orthonormalization
   - [ ] ensure memory space is mostly V and nothing else as function of input
   size
   - [ ] block Krylov-Schur ?
+  - [ ] test GPU/NPU optimization for orthonormalization
+  - [ ] array api support and tests
+  - [ ] randomized projectsion from 2025 paper and benchmark it
 
 ## Existing alternative implementations
 
