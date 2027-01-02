@@ -26,6 +26,11 @@ class Callback:
 
             ||A V_m Q - V_m Q T|| = |beta_m| * ||q_m||
 
+        The default error is the residual relative to |theta_i|, with small
+        Ritz values floored as in ARPACK:
+
+            |beta_m * q_m[i]| / max(|theta_i|, eps^(2/3))
+
         Parameters
         ==========
         restart : int
@@ -50,7 +55,9 @@ class Callback:
             have the same shape as approximate residuals/ritz values
         """
         approximate_residuals = np.abs(beta_m * q_m)
-        return approximate_residuals / np.abs(ritz_values)
+        # ARPACK's floor for small Ritz values
+        eps23 = (np.finfo(q_m.dtype).eps / 2) ** (2 / 3)
+        return approximate_residuals / np.maximum(np.abs(ritz_values), eps23)
 
     def on_restart_end(self, restart, n_converged, ritz_values, errors):
         """ Called at the end of the restart loop.
